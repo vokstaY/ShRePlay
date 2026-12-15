@@ -55,7 +55,7 @@ static class Tests
         Check(GpuNoticeForm.Describe(new System.Collections.Generic.List<GpuInfo>(), out col) == null, "nothing detected: no line");
         Check(new Settings().HotkeyText == "Alt+F10", "default hotkey Alt+F10");
         Check(new Settings().EffectiveSaveFolder.EndsWith("ShRePlay"), "default folder is Videos/ShRePlay: " + new Settings().EffectiveSaveFolder);
-        var odd = new Settings(); odd.Parse(new[] { "buffer=630", "language=de" }); odd.Validate();
+        var odd = new Settings(); odd.Parse(new[] { "buffer=630", "language=zz" }); odd.Validate();
         Check(odd.BufferSeconds == 120 && odd.Language == "", "buffer over 10 min / unknown language rejected");
         L.Set("ru"); string ru = L.Duration(90) + " | " + L.Duration(600) + " | " + L.Duration(30);
         L.Set("en"); string en = L.Duration(150);

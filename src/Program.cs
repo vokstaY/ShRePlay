@@ -8,6 +8,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ShRePlay")]
 [assembly: AssemblyProduct("ShRePlay")]
 [assembly: AssemblyDescription("Instant replay recorder")]
+[assembly: AssemblyCopyright(ShRePlay.AppInfo.Copyright)]
 [assembly: AssemblyVersion("1.6.6.0")]
 [assembly: AssemblyFileVersion("1.6.6.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
