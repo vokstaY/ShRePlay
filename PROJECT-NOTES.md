@@ -38,6 +38,13 @@
 - Если всё же нужна новая сборка ffmpeg: проверить, что у gfxcapture есть `dup_frames`, `hmonitor`, `width`/`height`, что NVENC SDK 13.x, и прогнать запись/паузу/клип у автора до выпуска.
 - Возможная идея: своя сборка ffmpeg с SDK 13.0 для GTX 900/10.
 
+## Сборка и проверка на ПК автора (Windows)
+- С 15.12.2026 у Claude есть доступ к `C:\dev` на настольном ПК автора (Remote Control). Репозиторий — git-клон в `C:\dev\ShRePlay`. Там можно собрать exe, запустить его и нажимать кнопки; окна на экране открывать только с согласия автора.
+- `build.cmd` (= `build.ps1`): те же флаги, что в `build.sh` → `out\ShRePlay.exe`. Встроенный в Windows `csc.exe` (Framework64\v4.0.30319) знает только C# 5, поэтому нужен Roslyn: `build.cmd -GetCompiler` один раз скачивает NuGet-пакет Microsoft.Net.Compilers.Toolset 4.8.0 (22 МБ, SHA512 сверяется) в `.tools\` (в git не попадает), ничего не устанавливает. Если стоит .NET SDK — берётся его `csc.dll`. Ссылки — reference assemblies 4.8, если есть, иначе сам .NET Framework из `C:\Windows\Microsoft.NET\Framework64\v4.0.30319`.
+- `ShRePlayCapture.exe` лежит в корне клона (игнорируется git), `build.ps1` копирует его в `out\`: ShRePlay.exe ищет его в своей папке. Нет файла — взять из ShRePlay.zip релиза v1.6.5. Копия у автора: FFmpeg N-129980-g60a52807d7-20261214, описание «ShRePlay Capture», SHA256 `36400F4072CCA59B0B16C8E7B2F6685653D7D01BB7CF8666B05A3EA5E4762BE2`.
+- Тесты: `build.cmd -Test ReportTest` (или другой файл из `tests\`) собирает его с `src\*.cs` без Program.cs и запускает. Логи и отчёты тестов пишутся в настоящий `%LOCALAPPDATA%\ShRePlay` автора — перед тестом сохранить `logs`, после вернуть.
+- Тестовый запуск `out\ShRePlay.exe` использует настоящие настройки автора (`%APPDATA%\ShRePlay\settings.ini`); у автора `autostart=0`, так что запись в автозапуск не меняется. Без `--tray` окно настроек может открыться свёрнутым, если exe запущен из фоновой консоли.
+
 ## Как устроено (src/)
 - `Recorder.cs` — запуск ffmpeg, буфер из 2-секундных кусков MPEG-TS, сохранение клипов и записей, пауза, восстановление после падения, контроль «жив ли захват».
 - Захват: gfxcapture (Windows Graphics Capture), запасной ddagrab. NVENC: `-preset p4 -tune hq -rc vbr -multipass disabled -spatial-aq 1 -bf 2 -g 120 -no-scenecut 1` (нагрузка на уровне ShadowPlay).
