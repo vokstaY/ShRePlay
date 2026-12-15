@@ -11,11 +11,11 @@ namespace ShRePlay
     /// </summary>
     internal static partial class L
     {
-        public static readonly string[] Codes = { "ru", "en", "es", "de", "fr", "it", "pt", "uk", "nb", "hi" };
-        public static readonly string[] Names = { "Русский", "English", "Español", "Deutsch", "Français", "Italiano", "Português", "Українська", "Norsk", "हिन्दी" };
+        public static readonly string[] Codes = { "ru", "en", "es", "de", "fr", "it", "pt", "uk", "nb" };
+        public static readonly string[] Names = { "Русский", "English", "Español", "Deutsch", "Français", "Italiano", "Português", "Українська", "Norsk" };
 
         /// <summary>Languages after the first three (ru, en, es), in the order of <see cref="Codes"/>.</summary>
-        static readonly Dictionary<string, string>[] Extra = { De(), Fr(), It(), Pt(), Uk(), Nb(), Hi() };
+        static readonly Dictionary<string, string>[] Extra = { De(), Fr(), It(), Pt(), Uk(), Nb() };
 
         static volatile int current = 1;
 

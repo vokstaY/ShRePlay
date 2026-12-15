@@ -49,7 +49,7 @@ static class LangTest
 
         Console.WriteLine("Windows display language → app language");
         var map = new Dictionary<string, string> { { "ru", "ru" }, { "be", "ru" }, { "kk", "ru" }, { "en", "en" }, { "es", "es" }, { "de", "de" }, { "fr", "fr" },
-                                                   { "it", "it" }, { "pt", "pt" }, { "uk", "uk" }, { "nb", "nb" }, { "nn", "nb" }, { "no", "nb" }, { "hi", "hi" },
+                                                   { "it", "it" }, { "pt", "pt" }, { "uk", "uk" }, { "nb", "nb" }, { "nn", "nb" }, { "no", "nb" }, { "hi", "en" }, { "ar", "en" },
                                                    { "ja", "en" }, { "", "en" }, { "DE", "de" } };
         foreach (var kv in map) Check(L.ForCulture(kv.Key) == kv.Value, "'" + kv.Key + "' → " + kv.Value);
         var st = new Settings();

@@ -97,13 +97,6 @@ namespace ShRePlay
                     Fill(g, Color.FromArgb(0, 32, 91), w * 7 / 22f, 0, w * 2 / 22f, h);
                     Fill(g, Color.FromArgb(0, 32, 91), 0, h * 7 / 16f, w, h * 2 / 16f);
                     break;
-                case "hi": // India
-                    Fill(g, Color.FromArgb(255, 153, 51), 0, 0, w, h / 3f);
-                    Fill(g, Color.White, 0, h / 3f, w, h / 3f);
-                    Fill(g, Color.FromArgb(19, 136, 8), 0, 2 * h / 3f, w, h / 3f + 1);
-                    using (var pen = new Pen(Color.FromArgb(0, 0, 128), Math.Max(1f, h / 18f)))
-                        g.DrawEllipse(pen, w / 2f - h * 0.14f, h / 2f - h * 0.14f, h * 0.28f, h * 0.28f);
-                    break;
                 default: // en: Union Jack
                     Fill(g, Color.FromArgb(1, 33, 105), 0, 0, w, h);
                     using (var white = new Pen(Color.White, h / 5f))
