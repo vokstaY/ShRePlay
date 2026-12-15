@@ -8,8 +8,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ShRePlay")]
 [assembly: AssemblyProduct("ShRePlay")]
 [assembly: AssemblyDescription("Instant replay recorder")]
-[assembly: AssemblyVersion("1.6.5.0")]
-[assembly: AssemblyFileVersion("1.6.5.0")]
+[assembly: AssemblyVersion("1.6.6.0")]
+[assembly: AssemblyFileVersion("1.6.6.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace ShRePlay
@@ -31,12 +31,17 @@ namespace ShRePlay
                 }
 
                 Log.Init();
-                Log.Info("ShRePlay started" + (startInTray ? " (tray)" : ""));
+                Log.Info("ShRePlay " + BugReport.Version + " started" + (startInTray ? " (tray)" : ""));
+                CrashGuard.Begin();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (s, e) => Log.Error("UI exception", e.Exception);
-                AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error("fatal", e.ExceptionObject as Exception);
+                AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+                {
+                    Log.Error("fatal", e.ExceptionObject as Exception);
+                    if (e.IsTerminating) CrashGuard.RecordCrash(e.ExceptionObject as Exception);   // offered as a report on next start
+                };
 
                 using (var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ShRePlay.ShowSettings"))
                 {
@@ -46,6 +51,7 @@ namespace ShRePlay
                     Application.Run(app);
                     wait.Unregister(null);
                 }
+                CrashGuard.End();
                 Log.Info("ShRePlay exited");
                 GC.KeepAlive(mutex);
             }

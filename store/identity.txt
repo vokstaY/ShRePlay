@@ -5,4 +5,4 @@ Publisher=CN=9A594A94-0AB7-48A5-93BC-B054E5B691DE
 PublisherDisplayName=vokstaY
 
 # Raise this for every update. Only the first three numbers may change, the last one must stay 0.
-Version=1.6.5.0
+Version=1.6.6.0

@@ -37,11 +37,12 @@ namespace ShRePlay
         readonly SynchronizationContext ui;
         readonly System.Windows.Forms.Timer displayDebounce = new System.Windows.Forms.Timer { Interval = 2500 };
         readonly System.Windows.Forms.Timer stateTimer = new System.Windows.Forms.Timer { Interval = 2000 };
-        readonly ToolStripMenuItem openItem, settingsItem, exitItem, recordItem, pauseItem;
+        readonly ToolStripMenuItem openItem, settingsItem, exitItem, recordItem, pauseItem, reportItem;
         Icon trayIcon, trayRecIcon, trayPauseIcon;
         bool recordOk, pauseOk, showOk;
         Settings settings;
         SettingsForm settingsForm;
+        ReportForm reportForm;
         bool hotkeyOk;
         bool exiting;
 
@@ -96,6 +97,7 @@ namespace ShRePlay
             if (!File.Exists(ffmpeg))
             {
                 MessageBox.Show(L.T("nofmpeg"), "ShRePlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                CrashGuard.End();
                 Environment.Exit(1);
             }
             Autostart.Apply(settings.AutoStart);
@@ -113,6 +115,7 @@ namespace ShRePlay
             saveItem.Font = new Font(saveItem.Font, FontStyle.Bold);
             openItem = new ToolStripMenuItem("", null, (s, e) => OpenClips());
             settingsItem = new ToolStripMenuItem("", null, (s, e) => ShowSettings());
+            reportItem = new ToolStripMenuItem("", null, (s, e) => ShowReport(null));
             exitItem = new ToolStripMenuItem("", null, (s, e) => Exit());
             var menu = new ContextMenuStrip { Renderer = new DarkMenuRenderer(), ShowImageMargin = false };
             menu.Items.Add(saveItem);
@@ -120,6 +123,7 @@ namespace ShRePlay
             menu.Items.Add(pauseItem);
             menu.Items.Add(openItem);
             menu.Items.Add(settingsItem);
+            menu.Items.Add(reportItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(exitItem);
 
@@ -195,6 +199,40 @@ namespace ShRePlay
             else if (Native.IsPackaged && startInTray && Environment.TickCount > 3 * 60 * 1000)
                 ShowToast(ToastKind.Success, L.T("tray.hint"), L.F("tray.hint.d", settings.HotkeyText, settings.RecordText));
             if (!startInTray) ShowSettings();
+
+            // the previous run crashed: offer a report (looking into the Windows event log can take a moment)
+            var crashCheck = new Thread(() =>
+            {
+                string crash = CrashGuard.FindPreviousCrash();
+                if (crash != null) ui.Post(_ => OfferReport(crash), null);
+            }) { IsBackground = true, Name = "ShRePlay crash check" };
+            crashCheck.Start();
+        }
+
+        // ---------- problem report ----------
+
+        public void ShowReport(string crash)
+        {
+            if (exiting) return;
+            if (reportForm == null || reportForm.IsDisposed)
+            {
+                reportForm = new ReportForm(this, crash);
+                reportForm.FormClosed += (s, e) => reportForm = null;
+                reportForm.Show();
+            }
+            if (reportForm.WindowState == FormWindowState.Minimized) reportForm.WindowState = FormWindowState.Normal;
+            reportForm.Activate();
+            Native.SetForegroundWindow(reportForm.Handle);
+        }
+
+        void OfferReport(string crash)
+        {
+            if (exiting) return;
+            Log.Info("offering a problem report about the previous crash");
+            var offer = new CrashOfferForm();
+            offer.ViewReport += () => ShowReport(crash);
+            offer.Show();
+            offer.Activate();
         }
 
         // ---------- capture border (Store version) ----------
@@ -416,6 +454,7 @@ namespace ShRePlay
             if (saveItem != null) saveItem.Text = L.T("tray.save") + (hotkeyOk && settings.HotkeyKey != 0 ? "   " + settings.HotkeyText : "");
             if (openItem != null) openItem.Text = L.T("tray.open");
             if (settingsItem != null) settingsItem.Text = L.T("tray.settings");
+            if (reportItem != null) reportItem.Text = L.T("tray.report");
             if (exitItem != null) exitItem.Text = L.T("tray.exit");
         }
 
@@ -438,6 +477,7 @@ namespace ShRePlay
         void OnSessionEnding(object sender, SessionEndingEventArgs e)
         {
             try { Recorder.Dispose(false); } catch { }   // no time to finish a recording: it is recovered on next start
+            CrashGuard.End();                              // Windows is shutting down: not a crash
         }
 
         public void Exit()
@@ -448,6 +488,7 @@ namespace ShRePlay
             SystemEvents.SessionEnding -= OnSessionEnding;
             stateTimer.Stop();
             try { if (settingsForm != null) settingsForm.Close(); } catch { }
+            try { if (reportForm != null) reportForm.Close(); } catch { }
             tray.Visible = false;
             hotkey.Dispose();
             try { Recorder.Dispose(); } catch (Exception ex) { Log.Error("exit", ex); }

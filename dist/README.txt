@@ -1,4 +1,4 @@
-ShRePlay 1.6.5 — instant replay for Windows 11 (NVIDIA)
+ShRePlay 1.6.6 — instant replay for Windows 11 (NVIDIA)
 ===================================================
 
 ENGLISH
@@ -17,7 +17,9 @@ ENGLISH
 - Needs an NVIDIA GeForce GTX 16 / RTX 20 series or newer with driver 610+ (NVENC).
   GTX 10 series and older, AMD and Intel are not supported. In exclusive fullscreen no window can appear over the game, so the
   "Clip saved" notice is hidden there: use borderless mode or turn on the save sound in settings.
-- Problems? Settings -> Logs, send app.log and ffmpeg.log.
+- Problems? Click the bug button in the settings window (or tray menu -> Report a problem). ShRePlay shows the whole
+  report (user name, computer name and microphone names removed) and opens an e-mail to shreplay.support@gmail.com:
+  you check it and send it yourself. The app itself never goes online.
 
 РУССКИЙ
 - Распакуй папку ShRePlay целиком туда, где она будет жить постоянно, и запусти ShRePlay.exe
@@ -35,7 +37,9 @@ ENGLISH
 - Нужна NVIDIA GeForce GTX 16-й / RTX 20-й серии или новее, драйвер 610+ (NVENC).
   GTX 10-й серии и старше, AMD и Intel не поддерживаются. Поверх игры в эксклюзивном полноэкранном режиме не может
   появиться ни одно окно, поэтому плашку там не видно: играй в «окне без рамки» или включи звук сохранения в настройках.
-- Проблемы? Настройки -> «Логи», пришли app.log и ffmpeg.log.
+- Проблемы? Кнопка с жуком в окне настроек (или меню в трее -> «Сообщить об ошибке»). ShRePlay покажет весь отчёт
+  (имя пользователя, имя компьютера и названия микрофонов убраны) и откроет письмо на shreplay.support@gmail.com:
+  проверяешь и отправляешь сам. Само приложение в интернет не выходит.
 
 ESPAÑOL
 - Extrae la carpeta ShRePlay completa en un lugar fijo y ejecuta ShRePlay.exe
@@ -53,7 +57,9 @@ ESPAÑOL
 - Necesita una NVIDIA GeForce GTX serie 16 / RTX serie 20 o posterior con controlador 610+ (NVENC).
   La serie GTX 10 y anteriores, AMD e Intel no son compatibles. En pantalla completa exclusiva ninguna ventana puede verse sobre el
   juego: usa ventana sin bordes o activa el sonido de guardado en los ajustes.
-- ¿Problemas? Ajustes -> Registros, envía app.log y ffmpeg.log.
+- ¿Problemas? Pulsa el botón del insecto en los ajustes (o menú de la bandeja -> Informar de un problema). ShRePlay
+  muestra todo el informe (sin tu nombre de usuario, el nombre del equipo ni los micrófonos) y abre un correo a
+  shreplay.support@gmail.com: lo revisas y lo envías tú. La app nunca se conecta a internet.
 
 ShRePlayCapture.exe is FFmpeg (BtbN build, LGPL; only the file name and its version label were changed), see
 ffmpeg-LICENSE.txt. FFmpeg source: https://ffmpeg.org, build scripts: https://github.com/BtbN/FFmpeg-Builds

@@ -355,6 +355,7 @@ namespace ShRePlay
                 panel.Controls.Add(b);
                 if (code == preselect) preselected = b;
             }
+            panel.Location = new Point(Padding.Left, Padding.Top);   // a plain Form does not move its children by Padding
             Controls.Add(panel);
         }
 
@@ -459,6 +460,7 @@ namespace ShRePlay
             bottom.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             panel.Controls.Add(bottom);
             bottom.MinimumSize = new Size(440, 0);
+            panel.Location = new Point(Padding.Left, Padding.Top);   // a plain Form does not move its children by Padding
             Controls.Add(panel);
             AcceptButton = accept;
             CancelButton = accept;
