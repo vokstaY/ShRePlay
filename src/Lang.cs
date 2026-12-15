@@ -83,6 +83,15 @@ namespace ShRePlay
             return string.Format(CultureInfo.InvariantCulture, T(key), args);
         }
 
+        /// <summary>Bytes as gigabytes for hints: 0.5 / 2.4 / 14, with a decimal comma where the language uses one.</summary>
+        public static string Gigabytes(long bytes)
+        {
+            double gb = bytes / 1e9;
+            CultureInfo c;
+            try { c = CultureInfo.GetCultureInfo(Code); } catch { c = CultureInfo.InvariantCulture; }
+            return gb.ToString(gb < 9.95 ? "0.0" : "0", c);
+        }
+
         /// <summary>30 сек / 1 мин 30 сек, 30 sec / 1 min 30 sec, 30 s / 1 min 30 s.</summary>
         public static string Duration(int seconds)
         {
@@ -165,6 +174,32 @@ namespace ShRePlay
                                      "Clips are sorted into a folder per game, everything else goes to Desktop",
                                      "Los clips se ordenan en una carpeta por juego; lo demás va a Desktop" } },
             { "folder.dialog", new[] { "Куда сохранять клипы", "Where to save clips", "Dónde guardar los clips" } },
+            { "temp", new[] { "Временные файлы", "Temporary files", "Archivos temporales" } },
+            { "temp.hint", new[] { "Буфер займёт до ≈ {0} ГБ, на диск пишется ≈ {1} ГБ в час. Здесь же собирается видео перед сохранением.",
+                                   "The buffer takes up to ≈ {0} GB, and ≈ {1} GB per hour is written to the disk. Videos are also put together here before saving.",
+                                   "El búfer ocupa hasta ≈ {0} GB y se escriben ≈ {1} GB por hora en el disco. Aquí también se monta el vídeo antes de guardarlo." } },
+            { "temp.dialog", new[] { "Где держать буфер. ShRePlay создаст внутри папку «ShRePlay temp».",
+                                     "Where to keep the buffer. ShRePlay makes a “ShRePlay temp” folder inside.",
+                                     "Dónde guardar el búfer. ShRePlay crea dentro una carpeta «ShRePlay temp»." } },
+            { "temp.err.local", new[] { "Нужна папка на диске этого компьютера: сетевые диски и CD не подходят.",
+                                        "Choose a folder on a drive of this computer: network drives and CDs won't do.",
+                                        "Elige una carpeta en un disco de este equipo: las unidades de red y los CD no sirven." } },
+            { "temp.err.drive", new[] { "Диск {0} недоступен.", "Drive {0} isn't available.", "La unidad {0} no está disponible." } },
+            { "temp.err.fat", new[] { "Диск {0} в FAT32: файл больше 4 ГБ на нём не поместится, а длинная запись бывает больше. Подойдёт NTFS или exFAT.",
+                                      "Drive {0} is FAT32: it can't hold files over 4 GB, and a long recording can be bigger. NTFS or exFAT will do.",
+                                      "La unidad {0} es FAT32: no admite archivos de más de 4 GB y una grabación larga puede superarlos. Sirven NTFS o exFAT." } },
+            { "temp.err.space", new[] { "На диске {0} свободно {1} ГБ, а нужно около {2} ГБ.",
+                                        "Drive {0} has {1} GB free, but about {2} GB is needed.",
+                                        "La unidad {0} tiene {1} GB libres, pero hacen falta unos {2} GB." } },
+            { "temp.err.denied", new[] { "Windows не даёт ShRePlay писать в {0}.", "Windows doesn't let ShRePlay write to {0}.", "Windows no deja a ShRePlay escribir en {0}." } },
+            { "temp.err.write", new[] { "Не получается писать в {0}: {1}", "Can't write to {0}: {1}", "No se puede escribir en {0}: {1}" } },
+            { "temp.err.capture", new[] { "ShRePlay Capture не может писать в {0} (защита Windows или нет места).",
+                                          "ShRePlay Capture can't write to {0} (Windows protection or no free space).",
+                                          "ShRePlay Capture no puede escribir en {0} (protección de Windows o falta de espacio)." } },
+            { "temp.fallback", new[] { "Буфер — в стандартной папке", "Buffer is in the default folder", "El búfer está en la carpeta predeterminada" } },
+            { "temp.notice", new[] { "Папка для временных файлов {0} не работает: {1} Пока буфер в стандартной папке. ShRePlay попробует её снова при следующем запуске или после «Сохранить».",
+                                     "The temporary files folder {0} isn't working: {1} For now the buffer is in the default folder. ShRePlay tries it again on the next start or after “Save”.",
+                                     "La carpeta de archivos temporales {0} no funciona: {1} Por ahora el búfer está en la carpeta predeterminada. ShRePlay lo volverá a intentar en el próximo inicio o al pulsar «Guardar»." } },
             { "sound", new[] { "Звук для клипов и записи", "Sound for clips and recording", "Sonido para clips y grabación" } },
             { "sound.hint", new[] { "Слышно и в полноэкранной игре, где плашку не видно",
                                     "Handy in exclusive fullscreen, where the notice can't be shown",
@@ -361,6 +396,7 @@ namespace ShRePlay
             { "rec.recovered", new[] { "Восстановлена прерванная запись", "Recovered an interrupted recording", "Grabación interrumpida recuperada" } },
             { "rec.failed", new[] { "Не удалось сохранить запись", "Couldn't save the recording", "No se pudo guardar la grabación" } },
             { "rec.aside", new[] { "Части записи отложены в папку ShRePlay\\failed (Логи → на уровень выше)", "Its pieces were moved to the ShRePlay\\failed folder (Logs → one level up)", "Sus partes se movieron a la carpeta ShRePlay\\failed (Registros → un nivel arriba)" } },
+            { "rec.aside.at", new[] { "Части записи отложены в папку {0}", "Its pieces were moved to {0}", "Sus partes se movieron a {0}" } },
             { "rec.novideo", new[] { "В ней нет видео: захват экрана не работал", "It has no video: screen capture wasn't working", "No tiene vídeo: la captura de pantalla no funcionaba" } },
             { "rec.suffix", new[] { " (восстановлено)", " (recovered)", " (recuperado)" } },
             { "err.fftimeout", new[] { "ffmpeg не ответил вовремя", "ffmpeg did not respond in time", "ffmpeg no respondió a tiempo" } },
