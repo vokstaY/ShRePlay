@@ -4,11 +4,18 @@ using System.Globalization;
 
 namespace ShRePlay
 {
-    /// <summary>UI strings in Russian, English and Spanish.</summary>
-    internal static class L
+    /// <summary>
+    /// UI strings. Russian, English and Spanish are in the table below (one line per string, all three together);
+    /// every other language is a dictionary in its own file, Lang.&lt;code&gt;.cs, so a native speaker can check it
+    /// on its own. A string missing there falls back to English; tests/LangTest.cs fails on that.
+    /// </summary>
+    internal static partial class L
     {
-        public static readonly string[] Codes = { "ru", "en", "es" };
-        public static readonly string[] Names = { "Русский", "English", "Español" };
+        public static readonly string[] Codes = { "ru", "en", "es", "de", "fr", "it", "pt", "uk", "nb", "hi" };
+        public static readonly string[] Names = { "Русский", "English", "Español", "Deutsch", "Français", "Italiano", "Português", "Українська", "Norsk", "हिन्दी" };
+
+        /// <summary>Languages after the first three (ru, en, es), in the order of <see cref="Codes"/>.</summary>
+        static readonly Dictionary<string, string>[] Extra = { De(), Fr(), It(), Pt(), Uk(), Nb(), Hi() };
 
         static volatile int current = 1;
 
@@ -26,16 +33,49 @@ namespace ShRePlay
         /// <summary>Language to preselect on first start, from the Windows display language.</summary>
         public static string SystemDefault()
         {
-            string two = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant();
+            return ForCulture(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+        }
+
+        internal static string ForCulture(string twoLetter)
+        {
+            string two = (twoLetter ?? "").ToLowerInvariant();
             if (two == "ru" || two == "be" || two == "kk") return "ru";
-            if (two == "es") return "es";
-            return "en";
+            if (two == "no" || two == "nn") return "nb";   // Norwegian: the app has Bokmål
+            return IsKnown(two) ? two : "en";
         }
 
         public static string T(string key)
         {
+            int i = current;
+            if (i >= 3)
+            {
+                string s;
+                if (Extra[i - 3].TryGetValue(key, out s)) return s;
+                i = 1;   // not translated: English
+            }
             string[] v;
-            return S.TryGetValue(key, out v) ? v[current] : key;
+            return S.TryGetValue(key, out v) ? v[i] : key;
+        }
+
+        /// <summary>For tests: every key of the main table.</summary>
+        internal static IEnumerable<string> Keys { get { return S.Keys; } }
+
+        /// <summary>For tests: the string in one language without the English fallback, or null.</summary>
+        internal static string Raw(string code, string key)
+        {
+            int i = Array.IndexOf(Codes, code);
+            if (i < 0) return null;
+            string s;
+            string[] v;
+            if (i >= 3) return Extra[i - 3].TryGetValue(key, out s) ? s : null;
+            return S.TryGetValue(key, out v) ? v[i] : null;
+        }
+
+        /// <summary>For tests: keys of an extra language that the main table does not have (typos).</summary>
+        internal static IEnumerable<string> ExtraKeys(string code)
+        {
+            int i = Array.IndexOf(Codes, code);
+            return i >= 3 ? (IEnumerable<string>)Extra[i - 3].Keys : new string[0];
         }
 
         public static string F(string key, params object[] args)

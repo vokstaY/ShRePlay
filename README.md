@@ -6,7 +6,7 @@ Instant replay and screen recording for Windows 11 with NVIDIA NVENC — a light
 - Alt+F10 — save the last 30 s – 10 min as a clip · Alt+F9 — record · Alt+P — pause · Alt+Z — settings
 - 1080p / 1440p / 2160p, 60 FPS, H.264 / HEVC, system audio + microphone in one track
 - Clips sorted into `Videos\ShRePlay\<Game>`
-- Languages: Русский, English, Español
+- Languages: Русский, English, Español, Deutsch, Français, Italiano, Português (Brasil), Українська, Norsk (bokmål), हिन्दी
 - Requires an NVIDIA GeForce GTX 16 / RTX 20 series or newer GPU, driver 610+
 
 ## Repository

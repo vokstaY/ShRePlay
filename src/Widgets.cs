@@ -64,6 +64,46 @@ namespace ShRePlay
                     Fill(g, Color.FromArgb(170, 21, 27), 0, 0, w, h);
                     Fill(g, Color.FromArgb(241, 191, 0), 0, h / 4f, w, h / 2f);
                     break;
+                case "de":
+                    Fill(g, Color.Black, 0, 0, w, h / 3f);
+                    Fill(g, Color.FromArgb(221, 0, 0), 0, h / 3f, w, h / 3f);
+                    Fill(g, Color.FromArgb(255, 206, 0), 0, 2 * h / 3f, w, h / 3f + 1);
+                    break;
+                case "fr":
+                    Fill(g, Color.FromArgb(0, 35, 149), 0, 0, w / 3f, h);
+                    Fill(g, Color.White, w / 3f, 0, w / 3f, h);
+                    Fill(g, Color.FromArgb(237, 41, 57), 2 * w / 3f, 0, w / 3f + 1, h);
+                    break;
+                case "it":
+                    Fill(g, Color.FromArgb(0, 146, 70), 0, 0, w / 3f, h);
+                    Fill(g, Color.White, w / 3f, 0, w / 3f, h);
+                    Fill(g, Color.FromArgb(206, 43, 55), 2 * w / 3f, 0, w / 3f + 1, h);
+                    break;
+                case "pt": // Brazil
+                    Fill(g, Color.FromArgb(0, 156, 59), 0, 0, w, h);
+                    using (var b = new SolidBrush(Color.FromArgb(255, 223, 0)))
+                        g.FillPolygon(b, new[] { new PointF(w * 0.08f, h / 2f), new PointF(w / 2f, h * 0.1f), new PointF(w * 0.92f, h / 2f), new PointF(w / 2f, h * 0.9f) });
+                    using (var b = new SolidBrush(Color.FromArgb(0, 39, 118)))
+                        g.FillEllipse(b, w / 2f - h * 0.23f, h / 2f - h * 0.23f, h * 0.46f, h * 0.46f);
+                    break;
+                case "uk":
+                    Fill(g, Color.FromArgb(0, 87, 183), 0, 0, w, h / 2f);
+                    Fill(g, Color.FromArgb(255, 215, 0), 0, h / 2f, w, h / 2f + 1);
+                    break;
+                case "nb": // Norway, 22 x 16 grid
+                    Fill(g, Color.FromArgb(186, 12, 47), 0, 0, w, h);
+                    Fill(g, Color.White, w * 6 / 22f, 0, w * 4 / 22f, h);
+                    Fill(g, Color.White, 0, h * 6 / 16f, w, h * 4 / 16f);
+                    Fill(g, Color.FromArgb(0, 32, 91), w * 7 / 22f, 0, w * 2 / 22f, h);
+                    Fill(g, Color.FromArgb(0, 32, 91), 0, h * 7 / 16f, w, h * 2 / 16f);
+                    break;
+                case "hi": // India
+                    Fill(g, Color.FromArgb(255, 153, 51), 0, 0, w, h / 3f);
+                    Fill(g, Color.White, 0, h / 3f, w, h / 3f);
+                    Fill(g, Color.FromArgb(19, 136, 8), 0, 2 * h / 3f, w, h / 3f + 1);
+                    using (var pen = new Pen(Color.FromArgb(0, 0, 128), Math.Max(1f, h / 18f)))
+                        g.DrawEllipse(pen, w / 2f - h * 0.14f, h / 2f - h * 0.14f, h * 0.28f, h * 0.28f);
+                    break;
                 default: // en: Union Jack
                     Fill(g, Color.FromArgb(1, 33, 105), 0, 0, w, h);
                     using (var white = new Pen(Color.White, h / 5f))
@@ -323,14 +363,21 @@ namespace ShRePlay
 
             var panel = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
             var title = new Label { Text = "ShRePlay", AutoSize = true, Font = new Font("Segoe UI Semibold", 15f), Margin = new Padding(0, 0, 0, 2) };
+            // "choose your language" in the language Windows suggests, plus English
+            string pick = L.Raw(L.IsKnown(preselect) ? preselect : "en", "pick.title") ?? "Choose your language";
+            string pickEn = L.Raw("en", "pick.title");
             var sub = new Label
             {
-                Text = "Выберите язык · Choose your language · Elige tu idioma",
+                Text = pick == pickEn ? pick : pick + " · " + pickEn,
                 AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(2, 0, 0, 14),
             };
             panel.Controls.Add(title);
             panel.Controls.Add(sub);
 
+            // two columns: ten languages in one column would not fit a 150 % laptop screen
+            var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Margin = new Padding(0) };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             for (int i = 0; i < L.Codes.Length; i++)
             {
                 string code = L.Codes[i];
@@ -344,17 +391,18 @@ namespace ShRePlay
                     FlatStyle = FlatStyle.Flat,
                     BackColor = code == preselect ? Color.FromArgb(52, 64, 40) : Theme.Input,
                     ForeColor = Theme.Text,
-                    Size = new Size(380, 46),
-                    Padding = new Padding(14, 0, 0, 0),
-                    Margin = new Padding(0, 0, 0, 8),
+                    Size = new Size(210, 44),
+                    Padding = new Padding(12, 0, 0, 0),
+                    Margin = new Padding(0, 0, i % 2 == 0 ? 8 : 0, 8),
                     Cursor = Cursors.Hand,
                 };
                 b.FlatAppearance.BorderSize = code == preselect ? 1 : 0;
                 b.FlatAppearance.BorderColor = Theme.Accent;
                 b.Click += (s, e) => { Chosen = code; DialogResult = DialogResult.OK; Close(); };
-                panel.Controls.Add(b);
+                grid.Controls.Add(b, i % 2, i / 2);
                 if (code == preselect) preselected = b;
             }
+            panel.Controls.Add(grid);
             panel.Location = new Point(Padding.Left, Padding.Top);   // a plain Form does not move its children by Padding
             Controls.Add(panel);
         }
