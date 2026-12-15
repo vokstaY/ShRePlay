@@ -37,12 +37,13 @@ namespace ShRePlay
         readonly SynchronizationContext ui;
         readonly System.Windows.Forms.Timer displayDebounce = new System.Windows.Forms.Timer { Interval = 2500 };
         readonly System.Windows.Forms.Timer stateTimer = new System.Windows.Forms.Timer { Interval = 2000 };
-        readonly ToolStripMenuItem openItem, settingsItem, exitItem, recordItem, pauseItem, reportItem;
+        readonly ToolStripMenuItem openItem, settingsItem, exitItem, recordItem, pauseItem, reportItem, aboutItem;
         Icon trayIcon, trayRecIcon, trayPauseIcon;
         bool recordOk, pauseOk, showOk;
         Settings settings;
         SettingsForm settingsForm;
         ReportForm reportForm;
+        AboutForm aboutForm;
         bool hotkeyOk;
         bool exiting;
 
@@ -116,6 +117,7 @@ namespace ShRePlay
             openItem = new ToolStripMenuItem("", null, (s, e) => OpenClips());
             settingsItem = new ToolStripMenuItem("", null, (s, e) => ShowSettings());
             reportItem = new ToolStripMenuItem("", null, (s, e) => ShowReport(null));
+            aboutItem = new ToolStripMenuItem("", null, (s, e) => ShowAbout());
             exitItem = new ToolStripMenuItem("", null, (s, e) => Exit());
             var menu = new ContextMenuStrip { Renderer = new DarkMenuRenderer(), ShowImageMargin = false };
             menu.Items.Add(saveItem);
@@ -124,6 +126,7 @@ namespace ShRePlay
             menu.Items.Add(openItem);
             menu.Items.Add(settingsItem);
             menu.Items.Add(reportItem);
+            menu.Items.Add(aboutItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(exitItem);
 
@@ -223,6 +226,22 @@ namespace ShRePlay
             if (reportForm.WindowState == FormWindowState.Minimized) reportForm.WindowState = FormWindowState.Normal;
             reportForm.Activate();
             Native.SetForegroundWindow(reportForm.Handle);
+        }
+
+        // ---------- about ----------
+
+        public void ShowAbout()
+        {
+            if (exiting) return;
+            if (aboutForm == null || aboutForm.IsDisposed)
+            {
+                aboutForm = new AboutForm();
+                aboutForm.FormClosed += (s, e) => aboutForm = null;
+                aboutForm.Show();
+            }
+            if (aboutForm.WindowState == FormWindowState.Minimized) aboutForm.WindowState = FormWindowState.Normal;
+            aboutForm.Activate();
+            Native.SetForegroundWindow(aboutForm.Handle);
         }
 
         void OfferReport(string crash)
@@ -455,6 +474,7 @@ namespace ShRePlay
             if (openItem != null) openItem.Text = L.T("tray.open");
             if (settingsItem != null) settingsItem.Text = L.T("tray.settings");
             if (reportItem != null) reportItem.Text = L.T("tray.report");
+            if (aboutItem != null) aboutItem.Text = L.T("about");
             if (exitItem != null) exitItem.Text = L.T("tray.exit");
         }
 
@@ -489,6 +509,7 @@ namespace ShRePlay
             stateTimer.Stop();
             try { if (settingsForm != null) settingsForm.Close(); } catch { }
             try { if (reportForm != null) reportForm.Close(); } catch { }
+            try { if (aboutForm != null) aboutForm.Close(); } catch { }
             tray.Visible = false;
             hotkey.Dispose();
             try { Recorder.Dispose(); } catch (Exception ex) { Log.Error("exit", ex); }

@@ -98,6 +98,20 @@ namespace ShRePlay
                 { "crash.later", "Nicht jetzt" },
                 { "hotkey.taken", "{0} wird schon von einem anderen Programm verwendet (z. B. ShadowPlay). Wähle eine andere Kombination." },
 
+                // about window
+                { "about", "Über ShRePlay" },
+                { "about.title", "Über ShRePlay" },
+                { "about.version", "Version {0}" },
+                { "about.links", "Links" },
+                { "about.project", "Projektseite" },
+                { "about.news", "Neuigkeiten" },
+                { "about.privacy", "Datenschutzerklärung" },
+                { "about.support", "Support" },
+                { "about.components", "Komponenten" },
+                { "about.offline", "ShRePlay geht nie von selbst online und sucht nicht nach Updates. Links öffnen sich im Browser nur, wenn du sie anklickst." },
+                { "about.mailcopied", "Adresse kopiert. Wenn sich kein E-Mail-Programm geöffnet hat, schreib von einem beliebigen Postfach an diese Adresse." },
+                { "about.linkcopied", "Es hat sich kein Browser geöffnet: Der Link ist kopiert, füge ihn in die Adressleiste ein." },
+
                 // tray
                 { "tray.save", "Clip speichern" },
                 { "tray.rec.start", "Aufnahme starten" },

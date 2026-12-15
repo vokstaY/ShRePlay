@@ -230,6 +230,26 @@ namespace ShRePlay
                                       "{0} is already used by another program (e.g. ShadowPlay). Pick a different one.",
                                       "{0} ya lo usa otro programa (p. ej., ShadowPlay). Elige otra combinación." } },
 
+            // about window (links open in the browser only when clicked: the app itself never goes online)
+            { "about", new[] { "О программе", "About ShRePlay", "Acerca de ShRePlay" } },
+            { "about.title", new[] { "О программе ShRePlay", "About ShRePlay", "Acerca de ShRePlay" } },
+            { "about.version", new[] { "Версия {0}", "Version {0}", "Versión {0}" } },
+            { "about.links", new[] { "Ссылки", "Links", "Enlaces" } },
+            { "about.project", new[] { "Страница проекта", "Project page", "Página del proyecto" } },
+            { "about.news", new[] { "Что нового", "What's new", "Novedades" } },
+            { "about.privacy", new[] { "Политика конфиденциальности", "Privacy policy", "Política de privacidad" } },
+            { "about.support", new[] { "Поддержка", "Support", "Soporte" } },
+            { "about.components", new[] { "Компоненты", "Components", "Componentes" } },
+            { "about.offline", new[] { "ShRePlay сам не выходит в интернет и не проверяет обновления. Ссылки открываются в браузере, только когда ты на них нажимаешь.",
+                                       "ShRePlay never goes online by itself and doesn't check for updates. Links open in your browser only when you click them.",
+                                       "ShRePlay no se conecta a internet por sí solo ni busca actualizaciones. Los enlaces se abren en el navegador solo cuando haces clic en ellos." } },
+            { "about.mailcopied", new[] { "Адрес скопирован. Если почта не открылась, напиши на него с любой почты.",
+                                          "Address copied. If no e-mail opened, write to it from any mailbox.",
+                                          "Dirección copiada. Si no se abrió ningún correo, escribe a esa dirección desde cualquier cuenta." } },
+            { "about.linkcopied", new[] { "Браузер не открылся — ссылка скопирована, вставь её в адресную строку.",
+                                          "No browser opened: the link is copied, paste it into the address bar.",
+                                          "No se abrió el navegador: el enlace está copiado, pégalo en la barra de direcciones." } },
+
             // tray
             { "tray.save", new[] { "Сохранить клип", "Save clip", "Guardar clip" } },
             { "tray.rec.start", new[] { "Начать запись", "Start recording", "Iniciar grabación" } },

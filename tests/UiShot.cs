@@ -17,6 +17,7 @@ static class UiShot
         Form f;
         if (args[1] == "pick") f = new LanguageForm("ru");
         else if (args[1] == "crash") f = new CrashOfferForm();
+        else if (args[1] == "about") f = new AboutForm();
         else if (args[1].StartsWith("gpu"))
         {
             var g = new GpuInfo { VendorId = args[1] == "gpu-amd" ? 0x1002u : GpuInfo.Nvidia,
@@ -51,6 +52,7 @@ static class UiShot
         }
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(10, 10);
+        f.Shown += (o, e) => f.Location = new Point(10, 10);    // forms that centre themselves in OnLoad (About)
         var t = new Timer { Interval = 7000 };
         t.Tick += (o, e) => Application.Exit();
         t.Start();

@@ -60,6 +60,7 @@ namespace ShRePlay
         readonly Button change = MakeButton(false), open = MakeButton(false), reset = MakeButton(false);
         readonly Button save = MakeButton(true), close = MakeButton(false), logs = MakeButton(false);
         readonly Button report = MakeButton(false);     // bug icon: "Report a problem"
+        readonly Button about = MakeButton(false);      // "i" icon: About ShRePlay
         readonly ToolTip tips = new ToolTip();
         readonly Button language = MakeButton(false);
         readonly ContextMenuStrip languageMenu = new ContextMenuStrip();
@@ -239,10 +240,17 @@ namespace ShRePlay
             close.Click += (s, e) => Close();
             logs.Click += (s, e) => OpenFolder(Native.VisibleLocalPath(Path.Combine("ShRePlay", "logs")));
             report.Click += (s, e) => app.ShowReport(null);
-            report.Padding = new Padding(6, 3, 6, 3);
-            report.ImageAlign = ContentAlignment.MiddleCenter;
+            about.Click += (s, e) => app.ShowAbout();
+            foreach (Button icon in new[] { report, about })
+            {
+                // a fixed size just around the icon (set in UpdateBugIcon): an auto-sized Button stays at least 75 px wide,
+                // and with two of them the bottom row ran into the language button in German and French
+                icon.AutoSize = false;
+                icon.Padding = Padding.Empty;
+                icon.ImageAlign = ContentAlignment.MiddleCenter;
+            }
             save.Margin = new Padding(0);
-            actions.Controls.AddRange(new Control[] { save, close, logs, report });
+            actions.Controls.AddRange(new Control[] { save, close, logs, report, about });
             bottom.Controls.Add(actions, 1, 0);
             AddFull(footer, bottom, new Padding(0, 8, 0, 0));
 
@@ -266,19 +274,26 @@ namespace ShRePlay
             UpdateBugIcon();
         }
 
-        /// <summary>Drawn for the screen's scaling, so it is not tiny at 150 %.</summary>
+        /// <summary>
+        /// Bug and "i" icons, drawn for the screen's scaling, so they are not tiny at 150 %. The buttons are as tall as
+        /// "Logs" (auto-sized, so always in real pixels) and a bit wider. Called again after auto-scaling and on DPI changes.
+        /// </summary>
         void UpdateBugIcon()
         {
-            Image old = report.Image;
-            int size = (int)Math.Round(18 * Ui.Scale(this));
+            Image old = report.Image, oldInfo = about.Image;
+            float k = Ui.Scale(this);
+            int size = (int)Math.Round(18 * k);
             report.Image = BugIcon.Make(size, Theme.Text);
-            report.MinimumSize = new Size(0, logs.Height);
+            about.Image = InfoIcon.Make(size, Theme.Text);
+            report.Size = about.Size = new Size(logs.Height + (int)Math.Round(4 * k), logs.Height);
             if (old != null) old.Dispose();
+            if (oldInfo != null) oldInfo.Dispose();
         }
 
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            UpdateBugIcon();
             FitToScreen(true);
         }
 
@@ -376,6 +391,8 @@ namespace ShRePlay
             logs.Text = L.T("btn.logs");
             tips.SetToolTip(report, L.T("report.button"));
             report.AccessibleName = L.T("report.button");
+            tips.SetToolTip(about, L.T("about"));
+            about.AccessibleName = L.T("about");
             language.Text = " " + L.Names[L.Index];
             Image old = language.Image;
             language.Image = Flags.Make(L.Code, 22, 15);
