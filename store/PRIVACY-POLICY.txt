@@ -1,0 +1,32 @@
+Опубликуй этот текст по общедоступной ссылке (например, GitHub Gist, или Google Документ → Файл → Поделиться →
+Опубликовать в интернете) и вставь ссылку в Partner Center → Store listings → Privacy policy URL.
+Перед публикацией замени [e-mail] на свою почту. Копируй только английскую часть ниже линии.
+-----------------------------------------------------------------------------------------------------------
+
+ShRePlay — Privacy Policy
+Last updated: December 2026
+
+ShRePlay is a screen recording app for Windows. This policy explains what happens to your data when you use it.
+
+What the app does with your data
+- ShRePlay records your screen, the sound of your computer and, if you leave it enabled in the settings, your
+  microphone. Recordings are kept only on your own computer: in a temporary buffer while the app runs, and as
+  video files in the folder you choose (by default Videos\ShRePlay; if Windows blocks that folder, in a ShRePlay
+  folder inside your user folder).
+- Settings and diagnostic logs are stored locally on your computer.
+
+What the app does NOT do
+- ShRePlay has no network access. It does not upload, send or share recordings, audio, settings, logs or any other
+  information with the developer or with anyone else.
+- It contains no advertising, analytics or tracking, and it does not use accounts.
+
+Microphone
+- The microphone is used only to add your voice to your own recordings. You can turn it off in the settings
+  ("Microphone" → "No microphone") or in Windows Settings → Privacy & security → Microphone.
+
+Deleting your data
+- Delete the video files from your Videos\ShRePlay folder at any time. Uninstalling the app removes its settings,
+  logs and temporary buffer.
+
+Contact
+- Questions about this policy: [e-mail]

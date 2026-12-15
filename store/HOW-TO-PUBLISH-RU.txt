@@ -1,0 +1,57 @@
+ShRePlay → Microsoft Store: тест у себя, выпуск и обновления
+==========================================================
+
+Папка Store должна лежать внутри папки ShRePlay (рядом с ShRePlay.exe и ShRePlayCapture.exe).
+Нужны: Windows SDK (makeappx) и аккаунт разработчика с подтверждённой личностью.
+
+A. ИМЯ И ДАННЫЕ ПАКЕТА (один раз)
+1. partner.microsoft.com → Apps and games → New product → MSIX or PWA app →
+   ShRePlay → Check availability → Reserve product name.
+2. В приложении: Product management → Product identity. Скопируй в Store\identity.txt
+   (без кавычек, как есть):
+     Package/Identity/Name                  → Name=
+     Package/Identity/Publisher (CN=...)    → Publisher=
+     Package/Properties/PublisherDisplayName → PublisherDisplayName=
+
+B. ТЕСТ У СЕБЯ (до отправки)
+3. Запусти Store\build-msix.cmd. В конце должно быть «Done: ...ShRePlay_<версия>_x64.msix».
+4. Параметры → Система → Для разработчиков → «Режим разработчика» = Вкл.
+5. В обычном ShRePlay сними «Запускать вместе с Windows», затем трей → Выход.
+   Иначе после перезагрузки запустятся обе версии и будут драться за горячие клавиши.
+6. Запусти Store\test-install.cmd → ShRePlay появится в меню Пуск. Запусти оттуда.
+   Это отдельная установка: язык и настройки спросит заново.
+7. Проверь:
+   • выбор языка, плашку про видеокарту, иконку в трее;
+   • вопрос Windows, разрешить ли убрать жёлтую рамку → «Да»; рамки вокруг экрана быть не должно
+     (в app.log строка «capture border: borderless capture allowed»);
+   • Alt+F10 (клип), Alt+F9 (запись), Alt+P (пауза) — файлы в Видео\ShRePlay;
+   • микрофон (если не пишется: Параметры → Конфиденциальность и защита → Микрофон);
+   • кнопку автозапуска (откроет настройки автозагрузки Windows — так и должно быть);
+   • кнопку «Логи». На ноутбуке в app.log должна быть строка
+     «two graphics cards: capture set to the high-performance GPU», и запись должна идти.
+8. Удали тестовую версию: Параметры → Приложения → Установленные приложения → ShRePlay → Удалить.
+   Обязательно до установки из Store. Режим разработчика потом можно выключить.
+   (Необязательно: в Windows SDK есть «Windows App Cert Kit» — прогоняет те же проверки, что Store.)
+
+C. ПЕРВАЯ ОТПРАВКА (тексты — в STORE-LISTING.txt)
+9. Политика конфиденциальности: опубликуй текст из PRIVACY-POLICY.txt по общедоступной ссылке.
+   Store требует её, потому что приложение может писать микрофон.
+10. Partner Center → приложение → Start submission:
+   • Pricing and availability — Free.
+   • Properties — Photo & video; ссылка на политику конфиденциальности; в системных требованиях
+     укажи видеокарту NVIDIA GTX 16 / RTX 20+.
+   • Age ratings — анкета (насилия, чатов, покупок нет).
+   • Packages — загрузи ShRePlay_<версия>_x64.msix из папки Store.
+   • Store listings — English, Русский, Español: описания + хотя бы один скриншот.
+     Скриншот: PNG не меньше 1366×768, то есть весь экран, а не только окно.
+   • Submission options → Restricted capabilities: тексты про runFullTrust и
+     unvirtualizedResources из STORE-LISTING.txt; туда же Notes for certification.
+11. Submit for certification. Обычно от нескольких часов до пары дней, результат придёт на почту.
+    Если откажут — в письме будет причина, присылай её.
+
+D. КАЖДОЕ ОБНОВЛЕНИЕ
+1. Новые ShRePlay.exe (и, если менялся, ShRePlayCapture.exe) — в папку ShRePlay вместо старых.
+2. В identity.txt увеличь Version (1.6.5.0 → 1.6.6.0 → 1.7.0.0 ...). Последняя цифра всегда 0,
+   номер должен только расти.
+3. build-msix.cmd → Partner Center → приложение → Update → Packages: загрузи новый .msix,
+   старый удали → Submit for certification. Store сам обновит программу у всех.

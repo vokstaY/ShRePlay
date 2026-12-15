@@ -1,0 +1,62 @@
+=== Product name ===
+ShRePlay
+
+=== Category ===
+Photo & video   (subcategory: none)
+
+=== Short description (EN) ===
+Save the last minutes of your game with one key, or record as long as you want. Fast NVENC recording for NVIDIA cards.
+
+=== Description (EN) ===
+ShRePlay keeps the last minutes of your screen in the background and saves them as a video the moment you press a key — like Instant Replay, but without its quirks.
+
+• Instant replay: Alt+F10 saves the last 30 seconds to 10 minutes. The next clip starts exactly where the previous one ended, so you never get duplicate footage.
+• Regular recording: Alt+F9 starts and stops it, Alt+P pauses it. System sound and your microphone in one track. If your PC crashes, the recording is recovered on the next start.
+• Clips are sorted into folders by game automatically (Videos\ShRePlay\<Game>).
+• Records the monitor you choose, also rotated ones; switching between fullscreen and desktop does not break the recording.
+• 1080p / 1440p / 2160p at 60 FPS, H.264 or HEVC, system sound included.
+• Encoding runs on the NVIDIA GPU (NVENC), so games keep their frame rate.
+• Silent notification that never appears in your videos; optional sound for fullscreen games.
+• English, Русский, Español. All hotkeys can be changed.
+
+Requirements: Windows 11 and an NVIDIA GeForce GTX 16 / RTX 20 series or newer graphics card with driver 610 or newer. AMD, Intel and GTX 10 series or older are not supported.
+Uses FFmpeg (LGPL).
+
+=== Description (RU) ===
+ShRePlay в фоне держит последние минуты экрана и сохраняет их в видео по нажатию клавиши — как «Мгновенный повтор», только без его капризов.
+
+• Мгновенный повтор: Alt+F10 сохраняет последние 30 секунд — 10 минут. Следующий клип начинается ровно там, где закончился предыдущий, — без повторов.
+• Обычная запись: Alt+F9 — старт и стоп, Alt+P — пауза. Звук системы и микрофон в одной дорожке. Если компьютер упадёт, запись восстановится при следующем запуске.
+• Клипы сами раскладываются по папкам игр (Видео\ShRePlay\<Игра>).
+• Пишет выбранный монитор, в том числе повёрнутый; переключение между полноэкранной игрой и рабочим столом запись не ломает.
+• 1080p / 1440p / 2160p, 60 FPS, H.264 или HEVC, со звуком системы.
+• Кодирование идёт на видеокарте NVIDIA (NVENC), FPS в играх не проседает.
+• Бесшумная плашка, которая не попадает в видео; по желанию — звук для полноэкранных игр.
+• Русский, English, Español. Все сочетания клавиш можно поменять.
+
+Требования: Windows 11 и видеокарта NVIDIA GeForce GTX 16-й / RTX 20-й серии или новее с драйвером 610 или новее. AMD, Intel и GTX 10-й серии и старше не поддерживаются.
+Использует FFmpeg (LGPL).
+
+=== Description (ES) ===
+ShRePlay guarda en segundo plano los últimos minutos de tu pantalla y los convierte en vídeo al pulsar una tecla, como la repetición instantánea, pero sin sus fallos.
+
+• Repetición instantánea: Alt+F10 guarda desde los últimos 30 segundos hasta 10 minutos. El siguiente clip empieza justo donde terminó el anterior: nunca hay partes repetidas.
+• Grabación normal: Alt+F9 la inicia y la detiene, Alt+P la pausa. Sonido del sistema y micrófono en una pista. Si el PC se bloquea, la grabación se recupera al volver a abrir la app.
+• Los clips se ordenan solos en carpetas por juego (Vídeos\ShRePlay\<Juego>).
+• Graba el monitor que elijas, también si está girado; pasar entre pantalla completa y escritorio no rompe la grabación.
+• 1080p / 1440p / 2160p a 60 FPS, H.264 o HEVC, con el sonido del sistema.
+• La codificación se hace en la GPU NVIDIA (NVENC), así que los juegos no pierden FPS.
+• Aviso silencioso que nunca sale en tus vídeos; sonido opcional para juegos en pantalla completa.
+• English, Русский, Español. Todas las teclas se pueden cambiar.
+
+Requisitos: Windows 11 y una tarjeta NVIDIA GeForce GTX serie 16 / RTX serie 20 o posterior con controlador 610 o más reciente. AMD, Intel y la serie GTX 10 o anteriores no son compatibles.
+Usa FFmpeg (LGPL).
+
+=== Restricted capability justification (runFullTrust) ===
+ShRePlay is a classic Win32 (.NET WinForms) desktop app. Full trust is needed to capture the screen with Windows Graphics Capture, capture system audio with WASAPI loopback, register global hotkeys, and run the bundled FFmpeg encoder (ShRePlayCapture.exe, NVIDIA NVENC) as a child process. The microphone is used only if the user keeps it enabled in settings, and is mixed into the recorded audio. The app has no network access and sends no data anywhere.
+
+=== Restricted capability justification (unvirtualizedResources) ===
+On laptops with two graphics cards (Intel/AMD + NVIDIA) the screen is driven by the integrated GPU, but the NVENC encoder exists only on the NVIDIA GPU. ShRePlay sets the standard Windows per-app graphics preference ("High performance", the same setting as Settings > System > Display > Graphics) for its own capture process: HKCU\Software\Microsoft\DirectX\UserGpuPreferences. The DirectX runtime only reads this value from the real HKCU, so registry write virtualization is disabled. The app writes no other registry values; entries left by older versions of the package are removed by the app.
+
+=== Notes for certification ===
+Requires an NVIDIA GeForce GTX 16 / RTX 20 series or newer GPU with driver 610+ (NVENC). On first start the app asks for a language, shows a graphics card notice (Accept), and Windows asks whether ShRePlay may capture without the yellow border (the app declares graphicsCaptureWithoutBorder for this; it is the purpose of the app: clean gameplay recordings). The app starts in the system tray. Alt+F10 saves the last 2 minutes as a clip, Alt+F9 starts/stops a regular recording, Alt+P pauses it. Videos are saved to Videos\ShRePlay. Settings: left-click the tray icon. On a PC without a supported NVIDIA GPU the app still starts, warns about it in the graphics card notice and shows in its window why recording cannot start.

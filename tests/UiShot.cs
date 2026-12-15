@@ -1,0 +1,50 @@
+using System;
+using System.Drawing;
+using System.Reflection;
+using System.Runtime.Serialization;
+using System.Windows.Forms;
+using ShRePlay;
+
+static class UiShot
+{
+    static void SetF(object o, string n, object v) { o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(o, v); }
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        L.Set(args[0]);
+        Form f;
+        if (args[1] == "pick") f = new LanguageForm("ru");
+        else if (args[1].StartsWith("gpu"))
+        {
+            var g = new GpuInfo { VendorId = args[1] == "gpu-amd" ? 0x1002u : GpuInfo.Nvidia,
+                                  Name = args[1] == "gpu-amd" ? "AMD Radeon RX 7800 XT" : args[1] == "gpu-old" ? "NVIDIA GeForce GTX 1060 6GB" : "NVIDIA GeForce RTX 5070" };
+            g.SetDriver(args[1] == "gpu-old" ? ((32L << 48) | (15L << 16) | 8162) : ((32L << 48) | (16L << 16) | 1012));
+            f = new GpuNoticeForm(new System.Collections.Generic.List<GpuInfo> { g });
+        }
+        else
+        {
+            var app = (TrayApp)FormatterServices.GetUninitializedObject(typeof(TrayApp));
+            var s = new Settings { MonitorDevice = "", Resolution = 1440, Codec = "h264", BufferSeconds = 150, Language = args[0] };
+            typeof(TrayApp).GetField("settings", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(app, s);
+            var rec = new Recorder("ffmpeg");
+            if (args[1] == "blocked") typeof(Recorder).GetProperty("BlockedFolder").SetValue(rec, @"C:\Users\Mykola\Videos\ShRePlay");
+            if (args[1] == "border") typeof(TrayApp).GetProperty("BorderDenied").SetValue(app, true);
+            if (args[1] != "settings" && args[1] != "blocked" && args[1] != "border")
+            {
+                SetF(rec, "recActive", true);
+                SetF(rec, "recStartedUtc", DateTime.UtcNow.AddSeconds(-83));
+                if (args[1] == "paused") { SetF(rec, "recPaused", true); SetF(rec, "recPausedAtUtc", DateTime.UtcNow.AddSeconds(-10)); }
+            }
+            typeof(TrayApp).GetProperty("Recorder").SetValue(app, rec);
+            f = new SettingsForm(app);
+        }
+        f.StartPosition = FormStartPosition.Manual;
+        f.Location = new Point(10, 10);
+        var t = new Timer { Interval = 7000 };
+        t.Tick += (o, e) => Application.Exit();
+        t.Start();
+        Application.Run(f);
+    }
+}

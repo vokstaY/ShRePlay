@@ -1,0 +1,59 @@
+ShRePlay 1.6.5 — instant replay for Windows 11 (NVIDIA)
+===================================================
+
+ENGLISH
+- Extract the whole ShRePlay folder somewhere permanent and run ShRePlay.exe
+  (ShRePlayCapture.exe must stay next to it: that is FFmpeg, it records the screen). If Windows shows "Windows protected your PC",
+  click "More info" -> "Run anyway" (the app is not code-signed).
+- Turn off Instant Replay in the NVIDIA App, otherwise both apps grab Alt+F10. Alt+Z (show the
+  ShRePlay window) is also the NVIDIA overlay key: turn the overlay off or pick another key.
+- Alt+F9 starts/stops a regular recording (recovered automatically if the PC crashes).
+  Alt+P pauses/resumes it; resuming also keeps about 2 seconds before the press.
+- The same actions are buttons in the settings window. Backspace in a hotkey box removes that hotkey.
+- Sound: system audio plus your microphone (Windows default, another one, or none) in one track.
+- Alt+F10 saves the last N minutes. The next clip starts where the previous one ended,
+  so pressing twice never saves the same footage twice.
+- Clips go to Videos\ShRePlay\<Game>\dd.mm.yyyy - hh.mm.ss.mp4, everything else to Videos\ShRePlay\Desktop.
+- Needs an NVIDIA GeForce GTX 16 / RTX 20 series or newer with driver 610+ (NVENC).
+  GTX 10 series and older, AMD and Intel are not supported. In exclusive fullscreen no window can appear over the game, so the
+  "Clip saved" notice is hidden there: use borderless mode or turn on the save sound in settings.
+- Problems? Settings -> Logs, send app.log and ffmpeg.log.
+
+РУССКИЙ
+- Распакуй папку ShRePlay целиком туда, где она будет жить постоянно, и запусти ShRePlay.exe
+  (ShRePlayCapture.exe должен лежать рядом: это FFmpeg, он записывает экран). Если Windows пишет «Система Windows защитила ваш
+  компьютер» — «Подробнее» -> «Выполнить в любом случае» (программа не подписана).
+- Выключи «Мгновенный повтор» в NVIDIA App, иначе Alt+F10 ловят обе программы. Alt+Z (открыть
+  окно ShRePlay) — это ещё и клавиша оверлея NVIDIA: выключи оверлей или выбери другую.
+- Alt+F9 — начать/остановить обычную запись (если ПК упадёт, она восстановится при запуске).
+  Alt+P — пауза/продолжить; при продолжении сохраняются и ~2 секунды до нажатия.
+- Всё это есть и кнопками в окне настроек. Backspace в поле сочетания — убрать сочетание.
+- Звук: звук системы и микрофон (по умолчанию в Windows, другой или без него) в одной дорожке.
+- Alt+F10 сохраняет последние N минут. Следующий клип начинается там, где закончился
+  предыдущий, — два нажатия подряд не сохраняют одно и то же дважды.
+- Клипы: Видео\ShRePlay\<Игра>\дд.мм.гггг - чч.мм.сс.mp4, всё остальное — Видео\ShRePlay\Desktop.
+- Нужна NVIDIA GeForce GTX 16-й / RTX 20-й серии или новее, драйвер 610+ (NVENC).
+  GTX 10-й серии и старше, AMD и Intel не поддерживаются. Поверх игры в эксклюзивном полноэкранном режиме не может
+  появиться ни одно окно, поэтому плашку там не видно: играй в «окне без рамки» или включи звук сохранения в настройках.
+- Проблемы? Настройки -> «Логи», пришли app.log и ffmpeg.log.
+
+ESPAÑOL
+- Extrae la carpeta ShRePlay completa en un lugar fijo y ejecuta ShRePlay.exe
+  (ShRePlayCapture.exe debe quedarse al lado: es FFmpeg, graba la pantalla). Si Windows muestra "Windows protegió su PC",
+  pulsa "Más información" -> "Ejecutar de todas formas" (la app no está firmada).
+- Desactiva la repetición instantánea en NVIDIA App; si no, ambas usan Alt+F10. Alt+Z (mostrar la
+  ventana de ShRePlay) es también la tecla de la superposición de NVIDIA: desactívala o elige otra.
+- Alt+F9 inicia/detiene una grabación normal (se recupera si el PC se bloquea).
+  Alt+P la pausa/reanuda; al reanudar también se guardan unos 2 segundos anteriores.
+- Las mismas acciones están como botones en los ajustes. Retroceso en un campo quita esa combinación.
+- Sonido: audio del sistema y tu micrófono (el predeterminado, otro o ninguno) en una pista.
+- Alt+F10 guarda los últimos N minutos. El siguiente clip empieza donde terminó el
+  anterior, así que dos pulsaciones nunca guardan lo mismo dos veces.
+- Los clips van a Vídeos\ShRePlay\<Juego>\dd.mm.aaaa - hh.mm.ss.mp4; lo demás, a Vídeos\ShRePlay\Desktop.
+- Necesita una NVIDIA GeForce GTX serie 16 / RTX serie 20 o posterior con controlador 610+ (NVENC).
+  La serie GTX 10 y anteriores, AMD e Intel no son compatibles. En pantalla completa exclusiva ninguna ventana puede verse sobre el
+  juego: usa ventana sin bordes o activa el sonido de guardado en los ajustes.
+- ¿Problemas? Ajustes -> Registros, envía app.log y ffmpeg.log.
+
+ShRePlayCapture.exe is FFmpeg (BtbN build, LGPL; only the file name and its version label were changed), see
+ffmpeg-LICENSE.txt. FFmpeg source: https://ffmpeg.org, build scripts: https://github.com/BtbN/FFmpeg-Builds

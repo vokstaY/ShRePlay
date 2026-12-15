@@ -1,0 +1,1378 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace ShRePlay
+{
+    internal enum ToastKind { Progress, Success, Error, Recording, Paused }
+
+    /// <summary>
+    /// Keeps the last N minutes on disk as 2-second MPEG-TS pieces written by ffmpeg
+    /// (desktop duplication capture + NVENC), and turns them into an MP4 clip on demand.
+    /// Every clip starts where the previous one ended, so repeated saves never overlap.
+    /// </summary>
+    internal sealed class Recorder : IDisposable
+    {
+        public const int SegmentSeconds = 2;
+        const long MaxOriginAgeMicros = 20L * 3600 * 1000000;   // keep MPEG-TS timestamps far from their 26.5 h wrap
+
+        string ffmpegPath;
+        readonly string bufferDir;
+        readonly object sync = new object();
+        readonly SemaphoreSlim saveLock = new SemaphoreSlim(1, 1);
+
+        Settings cfg;
+        MonitorInfo mon;
+        bool scaling;
+        bool useDda;                    // fallback capture method
+        int outHeight;
+        int lastSeenSegment = -1;
+        DateTime lastSegmentChangeUtc;
+        long originMicros;
+        Process ff;
+        AudioPipeWriter audio;
+        DateTime ffStartUtc;
+        string lastFfLine = "";
+        readonly List<string> ffRecent = new List<string>();     // this session's ffmpeg messages, for a readable error
+        volatile string lastProgress = "";
+        int ffLines;
+        string sessionFirstSegment;
+
+        // manual recording (start/stop hotkey): finished pieces are hard-linked into a rec_* folder as they appear,
+        // so the rolling buffer can keep deleting its copies; a crash leaves the folder behind for recovery.
+        readonly SemaphoreSlim recLock = new SemaphoreSlim(1, 1);
+        bool recActive;
+        int recStartIndex, recLinkedUpTo;
+        string recDir, recFolderName;
+        DateTime recStartedLocal, recStartedUtc;
+        // pause: the recording is cut exactly at the moment pause was pressed (recPauseTicks, inside piece
+        // recPausePiece or the next one, which are kept up to recIncludeUpTo) and continues from the keyframe
+        // 1–3 s before resume was pressed. Each pause is written to info.txt, so a crash keeps the cuts too.
+        bool recPaused;
+        int recIncludeUpTo, recPausePiece;
+        long recPauseTicks;
+        DateTime recPausedAtUtc;
+        TimeSpan recPausedTotal;
+        /// <summary>Current moment as MPEG-TS PTS of the buffer pieces (replaceable in tests).</summary>
+        internal Func<long> NowTicks;
+        // health: sessions in a row that stopped without finishing a single piece
+        int stalledSessions;
+        bool warnedDead, healthError;
+        int pipeCounter;
+        int lastSavedIndex = -1;
+        int generation;                 // bumps whenever the buffer is cleared (new numbering)
+        bool running;
+        int fastFailures;
+        DateTime nextRestartUtc;
+        Timer maintenance;
+
+        public event Action<ToastKind, string, string> Notify;   // kind, title, details
+        public event Action StateChanged;
+
+        public string LastError { get; private set; }
+
+        public const string CaptureExe = "ShRePlayCapture.exe";
+        /// <summary>A plain ffmpeg.exe next to the app, tried if the capture exe cannot be started.</summary>
+        internal string FallbackPath;
+
+        public Recorder(string ffmpegPath)
+        {
+            this.ffmpegPath = ffmpegPath;
+            bufferDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShRePlay", "buffer");
+            try
+            {
+                if (Directory.Exists(StagingDir))
+                    foreach (string f in Directory.GetFiles(StagingDir)) try { File.Delete(f); } catch { }   // interrupted saves
+            }
+            catch { }
+            NowTicks = () => { lock (sync) return TsCut.TicksAt(Native.NowMicros(), originMicros); };
+        }
+
+        public MonitorInfo Monitor { get { lock (sync) return mon; } }
+
+        /// <summary>ffmpeg is running and keeps writing video (a new 2-second piece appeared within the last seconds).</summary>
+        public bool IsRecording
+        {
+            get
+            {
+                lock (sync) return Healthy();
+            }
+        }
+
+        bool Healthy()
+        {
+            return ff != null && !HasExited(ff) && SessionHasVideo()
+                   && (DateTime.UtcNow - lastSegmentChangeUtc).TotalSeconds < 6.5;
+        }
+
+        /// <summary>ffmpeg was started (or is being restarted) but video is not coming yet.</summary>
+        public bool IsStarting
+        {
+            get
+            {
+                lock (sync)
+                    return running && fastFailures < 3 && stalledSessions < 2 && !Healthy();
+            }
+        }
+
+        // Old pieces get deleted as the buffer rolls over, so look at the newest one, not the session's first.
+        bool SessionHasVideo()
+        {
+            return sessionFirstSegment != null && NewestSegmentIndex() >= SessionStart();
+        }
+
+        public string Describe()
+        {
+            lock (sync)
+            {
+                if (mon == null || cfg == null) return "";
+                return L.F("describe", mon.Number, outHeight, cfg.IsHevc ? "HEVC" : "H.264");
+            }
+        }
+
+        // ---------- lifecycle ----------
+
+        public void Start(Settings settings)
+        {
+            lock (sync)
+            {
+                StopProcess();
+                string justClosed = null;
+                if (recActive)
+                {
+                    // capture settings change while recording: close the recording with what we have
+                    LinkRecording(true);
+                    recActive = false;
+                    recPaused = false;
+                    justClosed = recDir;
+                    RaiseState();
+                }
+                if (Directory.Exists(bufferDir))
+                    foreach (string dir in Directory.GetDirectories(bufferDir, "rec_*"))
+                        QueueFinalize(dir, settings, dir != justClosed);
+                cfg = settings.Clone();
+                List<MonitorInfo> monitors = Monitors.Enumerate();
+                mon = Monitors.Pick(monitors, cfg.MonitorDevice);
+                if (mon == null)
+                {
+                    LastError = L.T("err.nomonitor");
+                    running = false;
+                    RaiseState();
+                    return;
+                }
+                useDda = cfg.Capture == "dda";
+                scaling = !useDda && mon.Height > cfg.Resolution;
+                outHeight = scaling ? cfg.Resolution : mon.Height;
+                Directory.CreateDirectory(bufferDir);
+                ClearBuffer();
+                originMicros = Native.NowMicros();
+                lastSavedIndex = -1;
+                generation++;
+                fastFailures = 0;
+                LastError = null;
+                running = true;
+                Log.Info("recording " + mon.Label + " (output " + mon.DxgiIndex + ", hmonitor " + mon.Handle + ", rotation " + mon.Rotation
+                         + ") at " + outHeight + "p " + cfg.Codec + (useDda ? " via ddagrab" : " via gfxcapture"));
+                LaunchProcess();
+                if (maintenance == null) maintenance = new Timer(Maintain, null, 2000, 2000);
+            }
+            RaiseState();
+        }
+
+        /// <summary>Apply new settings; restarts capture only when capture parameters changed.</summary>
+        public void Update(Settings settings)
+        {
+            bool restart;
+            lock (sync)
+            {
+                restart = cfg == null || !running
+                          || cfg.Codec != settings.Codec
+                          || cfg.Capture != settings.Capture
+                          || cfg.Resolution != settings.Resolution
+                          || !string.Equals(cfg.MonitorDevice, settings.MonitorDevice, StringComparison.OrdinalIgnoreCase);
+                if (!restart)
+                {
+                    cfg = settings.Clone();
+                    if (audio != null) audio.SetMic(cfg.Mic);     // microphone switches without a restart
+                }
+            }
+            if (restart) Start(settings);
+            else RaiseState();
+        }
+
+        public void Dispose() { Dispose(true); }
+
+        /// <param name="finishRecording">Save an active recording now (normal exit). On Windows shutdown there is no
+        /// time for that: the pieces stay on disk and are turned into a file on the next start.</param>
+        public void Dispose(bool finishRecording)
+        {
+            string dir = null, folderName = null, saveRoot = null;
+            DateTime started = DateTime.Now;
+            bool hevc = false;
+            lock (sync)
+            {
+                running = false;
+                if (maintenance != null) { maintenance.Dispose(); maintenance = null; }
+                StopProcess();
+                if (recActive)
+                {
+                    LinkRecording(true);
+                    recActive = false;
+                    recPaused = false;
+                    if (finishRecording && cfg != null)
+                    {
+                        dir = recDir; folderName = recFolderName; started = recStartedLocal;
+                        saveRoot = cfg.EffectiveSaveFolder; hevc = cfg.IsHevc;
+                    }
+                }
+            }
+            if (dir != null) FinalizeRecording(dir, folderName, started, saveRoot, hevc, false);
+            saveLock.Wait(5000);
+            ClearBuffer();
+        }
+
+        void LaunchProcess()
+        {
+            int startNumber = NextSegmentNumber();
+            sessionFirstSegment = Path.Combine(bufferDir, "seg_" + startNumber.ToString("D8", CultureInfo.InvariantCulture) + ".ts");
+            long launch = Native.NowMicros();
+            string pipeName = "ShRePlay_" + Process.GetCurrentProcess().Id + "_" + (++pipeCounter);
+
+            audio = new AudioPipeWriter(pipeName, launch, cfg.Mic, MicProblem);
+            audio.Start();
+
+            string args = BuildArgs(useDda, mon.DxgiIndex, mon.Handle, scaling, ScaledWidth(mon.Width, mon.Height, outHeight), outHeight,
+                                    cfg.IsHevc, originMicros, launch, pipeName, startNumber, Path.Combine(bufferDir, "seg_%08d.ts"));
+            Log.Write(Log.FfmpegLog, "START ffmpeg " + args);
+
+            var psi = new ProcessStartInfo(ffmpegPath, args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = bufferDir,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+            var p = new Process { StartInfo = psi };
+            ffLines = 0;
+            lastProgress = "";
+            lock (ffRecent) ffRecent.Clear();
+            p.ErrorDataReceived += (s, e) =>
+            {
+                if (string.IsNullOrEmpty(e.Data)) return;
+                // "-stats" progress (frame=… fps=… time=… dup=… drop=…) every 2 s: kept for diagnostics, not logged
+                if (e.Data.StartsWith("frame=", StringComparison.Ordinal) || e.Data.StartsWith("size=", StringComparison.Ordinal))
+                {
+                    lastProgress = e.Data.Trim();
+                    return;
+                }
+                lastFfLine = e.Data;
+                lock (ffRecent)
+                {
+                    ffRecent.Add(e.Data);
+                    if (ffRecent.Count > 40) ffRecent.RemoveAt(0);
+                }
+                int n = Interlocked.Increment(ref ffLines);
+                if (n < 500) Log.Write(Log.FfmpegLog, e.Data);
+                else if (n == 500) Log.Write(Log.FfmpegLog, "(further ffmpeg output not logged)");
+            };
+            try
+            {
+                p.Start();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("ffmpeg start", ex);
+                if (FallbackPath != null && File.Exists(FallbackPath) && !string.Equals(FallbackPath, ffmpegPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Info("using " + FallbackPath + " instead");
+                    ffmpegPath = FallbackPath;
+                    FallbackPath = null;
+                }
+                LastError = L.F("err.ffstart", ex.Message);
+                audio.Dispose(); audio = null;
+                p.Dispose();
+                nextRestartUtc = DateTime.UtcNow.AddSeconds(15);
+                return;
+            }
+            Native.KillWithApp(p);
+            try { p.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
+            p.BeginErrorReadLine();
+            ff = p;
+            ffStartUtc = DateTime.UtcNow;
+            lastSeenSegment = startNumber - 1;
+            lastSegmentChangeUtc = ffStartUtc;
+        }
+
+        void StopProcess()
+        {
+            if (ff != null)
+            {
+                try
+                {
+                    if (!HasExited(ff))
+                    {
+                        ff.StandardInput.Write("q");
+                        ff.StandardInput.Flush();
+                        if (!ff.WaitForExit(4000)) { ff.Kill(); ff.WaitForExit(2000); }
+                    }
+                }
+                catch (Exception ex) { Log.Error("ffmpeg stop", ex); try { ff.Kill(); } catch { } }
+                try { ff.Dispose(); } catch { }
+                ff = null;
+            }
+            if (audio != null) { audio.Dispose(); audio = null; }
+        }
+
+        /// <summary>What went wrong, in words a player understands where we know the cause.</summary>
+        string ExplainFailure()
+        {
+            string[] lines;
+            lock (ffRecent) lines = ffRecent.ToArray();
+            string known = ExplainFfmpeg(lines);
+            return known ?? L.F("err.failing", Shorten(lastFfLine));
+        }
+
+        internal static string ExplainFfmpeg(IEnumerable<string> lines)
+        {
+            foreach (string l in lines)
+            {
+                if (l.Contains("required nvenc API version") || l.Contains("minimum required Nvidia driver")) return L.T("ff.driver");
+                if (l.Contains("no encode device") || l.Contains("OpenEncodeSessionEx failed")) return L.T("ff.otherGpu");
+                if (l.Contains("Cannot load nvcuda") || l.Contains("Cannot load nvEncodeAPI") || l.Contains("No capable devices found")
+                    || l.Contains("No NVENC capable devices")) return L.T("ff.noNvidia");
+            }
+            return null;
+        }
+
+        /// <summary>This ffmpeg session finished at least one piece (real video came through).</summary>
+        bool SessionProducedVideo()
+        {
+            return sessionFirstSegment != null && NewestSegmentIndex() > SessionStart();
+        }
+
+        /// <summary>
+        /// Called (under lock, ffmpeg stopped) when a session stalled or exited. A session that never finished a
+        /// piece after a plain restart gets a full restart instead, like when settings change: new timeline, new buffer
+        /// (an active recording is saved first). If that does not help either, the user is told. Returns true if a full
+        /// restart was done.
+        /// </summary>
+        bool StalledSession(bool produced)
+        {
+            if (produced) { stalledSessions = 0; return false; }
+            stalledSessions++;
+            if (stalledSessions >= 2)
+            {
+                LastError = L.T("err.ffdead");
+                healthError = true;
+                if (!warnedDead)
+                {
+                    warnedDead = true;
+                    RaiseNotify(ToastKind.Error, L.T("toast.ffdead"), L.T("toast.ffdead.d"));
+                }
+            }
+            if (stalledSessions >= 3)
+            {
+                // full restarts did not help either: keep trying, but calmly
+                Log.Info("capture still produces no video (" + stalledSessions + "x), next try in 30 s");
+                nextRestartUtc = DateTime.UtcNow.AddSeconds(30);
+                return true;
+            }
+            Log.Info("capture produced no video after a restart (" + stalledSessions + "x): full restart");
+            Settings c = cfg;
+            int stalled = stalledSessions;
+            bool warned = warnedDead, health = healthError;
+            string err = LastError;
+            Start(c);                     // re-entrant: we hold the lock on this thread
+            stalledSessions = stalled;
+            warnedDead = warned;
+            healthError = health;
+            if (health) LastError = err;
+            return true;
+        }
+
+        static bool HasExited(Process p)
+        {
+            try { return p.HasExited; } catch { return true; }
+        }
+
+        void Maintain(object state)
+        {
+            bool changed = false;
+            lock (sync)
+            {
+                if (!running) return;
+                if (ff != null && HasExited(ff))
+                {
+                    double up = (DateTime.UtcNow - ffStartUtc).TotalSeconds;
+                    int code = -1;
+                    try { code = ff.ExitCode; } catch { }
+                    bool produced = SessionProducedVideo();
+                    Log.Info(string.Format("ffmpeg exited (code {0}) after {1:F1} s: {2} [{3}]", code, up, lastFfLine, lastProgress));
+                    StopProcess();
+                    fastFailures = up < 6 ? fastFailures + 1 : 0;
+                    if (up >= 6)
+                    {
+                        if (produced)
+                        {
+                            // ran fine, then closed (crash, or someone ended ffmpeg.exe): say so and start it again
+                            LastError = L.T("err.ffclosed");
+                            healthError = true;
+                            RaiseNotify(ToastKind.Error, L.T("toast.ffclosed"), L.T("toast.ffclosed.d"));
+                        }
+                        if (StalledSession(produced)) return;
+                    }
+                    string[] recent;
+                    lock (ffRecent) recent = ffRecent.ToArray();
+                    // desktop duplication only helps when screen capture is what fails, not the encoder or driver
+                    if (fastFailures == 2 && !useDda && cfg.Capture == "auto" && ExplainFfmpeg(recent) == null)
+                    {
+                        // Windows Graphics Capture does not start here: use desktop duplication at native size instead.
+                        Log.Info("gfxcapture failed, falling back to ddagrab at native " + mon.Height + "p");
+                        bool wasScaling = scaling;
+                        useDda = true;
+                        scaling = false;
+                        outHeight = mon.Height;
+                        ClearBuffer();
+                        lastSavedIndex = -1;
+                        generation++;
+                        fastFailures = 0;
+                        if (wasScaling) RaiseNotify(ToastKind.Error, L.F("toast.scale", cfg.Resolution), L.F("toast.scale.d", mon.Height));
+                    }
+                    if (fastFailures >= 3)
+                    {
+                        LastError = ExplainFailure();
+                        if (fastFailures == 3)
+                            RaiseNotify(ToastKind.Error, L.T("toast.stopped"), L.T("toast.stopped.d"));
+                    }
+                    nextRestartUtc = DateTime.UtcNow.AddSeconds(fastFailures >= 3 ? 15 : 1);
+                    changed = true;
+                }
+                if (ff == null && DateTime.UtcNow >= nextRestartUtc)
+                {
+                    if (!recActive && Native.NowMicros() - originMicros > MaxOriginAgeMicros && saveLock.Wait(0))
+                    {
+                        try { ClearBuffer(); originMicros = Native.NowMicros(); lastSavedIndex = -1; generation++; }
+                        finally { saveLock.Release(); }
+                    }
+                    LaunchProcess();
+                    if (ff != null && fastFailures == 0 && !healthError) LastError = null;
+                    changed = true;
+                }
+                else if (ff != null && !recActive && Native.NowMicros() - originMicros > MaxOriginAgeMicros && saveLock.Wait(0))
+                {
+                    // Running for 20+ hours: start a fresh timeline (loses the current buffer once).
+                    try
+                    {
+                        StopProcess();
+                        ClearBuffer();
+                        originMicros = Native.NowMicros();
+                        lastSavedIndex = -1;
+                        generation++;
+                        LaunchProcess();
+                    }
+                    finally { saveLock.Release(); }
+                    changed = true;
+                }
+                if (ff != null && !HasExited(ff) && (DateTime.UtcNow - ffStartUtc).TotalSeconds > 10 && fastFailures > 0)
+                {
+                    fastFailures = 0;
+                    LastError = null;
+                    changed = true;
+                }
+
+                if (recActive) LinkRecording(false);
+
+                if (ff != null && (stalledSessions > 0 || healthError) && SessionProducedVideo())
+                {
+                    // video is flowing again
+                    if (stalledSessions > 0) Log.Info("capture works again");
+                    stalledSessions = 0;
+                    warnedDead = false;
+                    if (healthError) LastError = null;
+                    healthError = false;
+                    changed = true;
+                }
+
+                // Watchdog: video must keep producing a new 2-second piece. If the capture died but ffmpeg keeps
+                // running (e.g. a fullscreen game switched modes), restart it and keep the buffer.
+                if (ff != null && !HasExited(ff))
+                {
+                    int newest = NewestSegmentIndex();
+                    if (newest != lastSeenSegment) { lastSeenSegment = newest; lastSegmentChangeUtc = DateTime.UtcNow; }
+                    else if ((DateTime.UtcNow - lastSegmentChangeUtc).TotalSeconds > (newest < 0 || newest < SessionStart() ? 15 : 8))
+                    {
+                        bool produced = SessionProducedVideo();
+                        Log.Info("no new video for a while (last line: " + lastFfLine + " [" + lastProgress + "]), restarting capture");
+                        StopProcess();
+                        if (StalledSession(produced)) return;
+                        nextRestartUtc = DateTime.UtcNow;
+                        LaunchProcess();
+                        changed = true;
+                    }
+                }
+            }
+
+            if (saveLock.Wait(0))
+            {
+                try { DeleteOldSegments(); }
+                finally { saveLock.Release(); }
+            }
+            if (changed) RaiseState();
+        }
+
+        // ---------- clips ----------
+
+        public Task SaveClipAsync()
+        {
+            return Task.Run(() => SaveClip());
+        }
+
+        void SaveClip()
+        {
+            DateTime pressed = DateTime.Now;
+            Settings c;
+            MonitorInfo m;
+            int startGen;
+            lock (sync)
+            {
+                if (!running || cfg == null || mon == null)
+                {
+                    RaiseNotify(ToastKind.Error, L.T("toast.notrec"), LastError ?? L.T("toast.notrec.d"));
+                    return;
+                }
+                c = cfg;
+                m = mon;
+                startGen = generation;
+            }
+
+            if (!IsRecording && ListSegments().Count == 0)
+            {
+                RaiseNotify(ToastKind.Error, L.T("toast.notrec"), LastError ?? L.T("status.starting").TrimStart('●', ' '));
+                return;
+            }
+
+            string folderName = GameDetector.FolderFor(m.Bounds);
+            RaiseNotify(ToastKind.Progress, L.T("toast.saving"), folderName);
+
+            saveLock.Wait();
+            try
+            {
+                List<Segment> segs = ListSegments();
+                if (segs.Count == 0)
+                {
+                    RaiseNotify(ToastKind.Error, L.T("toast.early"), L.T("toast.early.d"));
+                    return;
+                }
+                int last = segs[segs.Count - 1].Index;
+
+                // The newest piece is still being written: wait until ffmpeg starts the next one (≤ 2 s).
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 6000)
+                {
+                    if (!IsRecording) break;
+                    List<Segment> now = ListSegments();
+                    if (now.Count > 0 && now[now.Count - 1].Index > last) break;
+                    Thread.Sleep(100);
+                }
+
+                int gen, saved;
+                lock (sync) { gen = generation; saved = lastSavedIndex; }
+                if (gen != startGen)
+                {
+                    RaiseNotify(ToastKind.Error, L.T("toast.restarted"), L.T("toast.restarted.d"));
+                    return;
+                }
+                segs = ListSegments();
+                List<Segment> pick = PickSegments(segs, last, c.BufferSeconds / SegmentSeconds, saved);
+                if (pick.Count == 0)
+                {
+                    RaiseNotify(ToastKind.Error, L.T("toast.nothing"), L.T("toast.nothing.d"));
+                    return;
+                }
+
+                bool backup;
+                string file = SaveVideo(pick, c.EffectiveSaveFolder, folderName,
+                                        pressed.ToString("dd.MM.yyyy - HH.mm.ss", CultureInfo.InvariantCulture), c.IsHevc, false, null, out backup);
+                int newest = pick[pick.Count - 1].Index;
+                lock (sync) { if (generation == gen) lastSavedIndex = newest; }
+
+                int seconds = pick.Count * SegmentSeconds;
+                Log.Info(string.Format("saved {0} ({1} s, pieces {2}..{3})", file, seconds, pick[0].Index, newest));
+                if (backup) RaiseNotify(ToastKind.Error, L.T("save.blocked"), L.T("save.blocked.d"));
+                else RaiseNotify(ToastKind.Success, L.T("toast.saved"), FormatDuration(seconds) + " · " + folderName);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("save clip", ex);
+                RaiseNotify(ToastKind.Error, L.T("toast.failed"), Shorten(ex.Message));
+            }
+            finally { saveLock.Release(); }
+        }
+
+        /// <summary>
+        /// Pieces for a clip: the newest <paramref name="count"/> pieces up to <paramref name="last"/>,
+        /// but never anything that already went into the previous clip.
+        /// </summary>
+        internal static List<Segment> PickSegments(List<Segment> segs, int last, int count, int lastSaved)
+        {
+            int from = Math.Max(last - count + 1, lastSaved + 1);
+            return segs.Where(s => s.Index >= from && s.Index <= last).OrderBy(s => s.Index).ToList();
+        }
+
+        /// <summary>Pieces are numbered without holes unless some were skipped (pause).</summary>
+        internal static bool HasGaps(List<Segment> sortedPieces)
+        {
+            for (int i = 1; i < sortedPieces.Count; i++)
+                if (sortedPieces[i].Index != sortedPieces[i - 1].Index + 1) return true;
+            return false;
+        }
+
+        /// <summary>The save folder Windows does not let us write to (controlled folder access), or null.</summary>
+        public string BlockedFolder { get; private set; }
+
+        /// <summary>Where videos go while the chosen folder is blocked: not a folder Windows guards.</summary>
+        public static string BackupRoot
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "ShRePlay"); }
+        }
+
+        string StagingDir { get { return Path.Combine(Path.GetDirectoryName(bufferDir), "saving"); } }
+
+        /// <summary>
+        /// ffmpeg writes the MP4 into ShRePlay's own folder, then ShRePlay.exe moves it into place. Windows "Controlled
+        /// folder access" guards Videos, Documents and Desktop against unknown programs: this way only ShRePlay.exe needs
+        /// to be allowed, and while it is blocked the video goes to <see cref="BackupRoot"/> instead of being lost.
+        /// </summary>
+        string SaveVideo(List<Segment> pieces, string saveRoot, string folderName, string name, bool hevc, bool closeGaps,
+                         List<Cut> cuts, out bool backup)
+        {
+            Directory.CreateDirectory(StagingDir);
+            string staged = Path.Combine(StagingDir, Guid.NewGuid().ToString("N") + ".mp4");
+            Remux(pieces, staged, hevc, closeGaps, cuts);
+            try
+            {
+                try
+                {
+                    string file = MoveInto(staged, Path.Combine(saveRoot, folderName), name);
+                    backup = false;
+                    if (BlockedFolder != null)
+                    {
+                        Log.Info("saving to " + saveRoot + " works again");
+                        BlockedFolder = null;
+                        RaiseState();
+                    }
+                    return file;
+                }
+                catch (Exception ex) when (IsAccessDenied(ex))
+                {
+                    Log.Info("Windows blocked saving to " + saveRoot + " (controlled folder access?): " + ex.Message + "; saving to " + BackupRoot);
+                    string file = MoveInto(staged, Path.Combine(BackupRoot, folderName), name);
+                    backup = true;
+                    BlockedFolder = saveRoot;
+                    RaiseState();
+                    return file;
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(staged)) File.Delete(staged); } catch { }
+            }
+        }
+
+        static string MoveInto(string staged, string folder, string name)
+        {
+            Directory.CreateDirectory(folder);
+            string file = UniquePath(folder, name, ".mp4");
+            File.Move(staged, file);
+            return file;
+        }
+
+        internal static bool IsAccessDenied(Exception ex)
+        {
+            if (ex is UnauthorizedAccessException) return true;
+            return ex is IOException && (ex.HResult & 0xFFFF) == 5;   // ERROR_ACCESS_DENIED
+        }
+
+        void Remux(List<Segment> pieces, string outPath, bool hevc)
+        {
+            Remux(pieces, outPath, hevc, false, null);
+        }
+
+        void Remux(List<Segment> pieces, string outPath, bool hevc, bool closeGaps, List<Cut> cuts)
+        {
+            long total = 0;
+            foreach (Segment s in pieces) try { total += new FileInfo(s.Path).Length; } catch { }
+            string part = outPath + ".part";
+            // "faststart" rewrites the whole file once more; only worth it for clips, not for hour-long recordings
+            string args = RemuxArgs(hevc, total < 1500L * 1024 * 1024, closeGaps, part);
+            int timeoutMs = (int)Math.Min(int.MaxValue, 180000 + total / (20L * 1024 * 1024) * 1000);   // ≥ 20 MB/s
+            var psi = new ProcessStartInfo(ffmpegPath, args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+            var errors = new StringBuilder();
+            using (var p = new Process { StartInfo = psi })
+            {
+                p.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) lock (errors) errors.AppendLine(e.Data); };
+                p.Start();
+                Native.KillWithApp(p);
+                p.BeginErrorReadLine();
+                try
+                {
+                    Stream stdin = p.StandardInput.BaseStream;
+                    foreach (Segment s in pieces)
+                    {
+                        try
+                        {
+                            using (var fs = new FileStream(s.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                            {
+                                long cutoff = cuts == null ? -1 : CutoffFor(cuts, s.Index);
+                                if (cutoff >= 0) TsCut.CopyUntil(fs, stdin, cutoff);
+                                else fs.CopyTo(stdin, 1 << 20);
+                            }
+                        }
+                        catch (FileNotFoundException) { }
+                    }
+                    stdin.Flush();
+                    p.StandardInput.Close();
+                }
+                catch (IOException ex) { Log.Error("remux input", ex); }
+
+                if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } throw new Exception(L.T("err.fftimeout")); }
+                p.WaitForExit();
+                if (p.ExitCode != 0 || !File.Exists(part))
+                {
+                    try { File.Delete(part); } catch { }
+                    string err;
+                    lock (errors) err = errors.ToString().Trim();
+                    Log.Write(Log.FfmpegLog, "REMUX failed: " + err);
+                    throw new Exception(string.IsNullOrEmpty(err) ? L.T("err.ffexit") : err);
+                }
+            }
+            File.Move(part, outPath);
+        }
+
+        // ---------- manual recording ----------
+
+        public bool ManualRecording { get { lock (sync) return recActive; } }
+
+        public bool ManualPaused { get { lock (sync) return recActive && recPaused; } }
+
+        /// <summary>Recorded time so far, without pauses.</summary>
+        public TimeSpan ManualElapsed
+        {
+            get
+            {
+                lock (sync)
+                {
+                    if (!recActive) return TimeSpan.Zero;
+                    DateTime now = DateTime.UtcNow;
+                    TimeSpan t = now - recStartedUtc - recPausedTotal - (recPaused ? now - recPausedAtUtc : TimeSpan.Zero);
+                    return t < TimeSpan.Zero ? TimeSpan.Zero : t;
+                }
+            }
+        }
+
+        public Task ToggleRecordingAsync()
+        {
+            return RunRecordingAction(() => { if (ManualRecording) StopRecording(); else StartRecording(); });
+        }
+
+        public Task StartRecordingAsync()
+        {
+            return RunRecordingAction(() => { if (!ManualRecording) StartRecording(); });
+        }
+
+        public Task StopRecordingAsync()
+        {
+            return RunRecordingAction(() => { if (ManualRecording) StopRecording(); });
+        }
+
+        /// <summary>Pause or resume the manual recording; tells the user when there is none.</summary>
+        public Task TogglePauseAsync()
+        {
+            return RunRecordingAction(() =>
+            {
+                bool active, paused;
+                lock (sync) { active = recActive; paused = recPaused; }
+                if (!active) RaiseNotify(ToastKind.Progress, L.T("rec.none"), L.T("rec.none.d"));
+                else if (paused) ResumeRecording();
+                else PauseRecording();
+            });
+        }
+
+        Task RunRecordingAction(Action action)
+        {
+            return Task.Run(() =>
+            {
+                recLock.Wait();
+                try { action(); }
+                catch (Exception ex) { Log.Error("recording action", ex); RaiseNotify(ToastKind.Error, L.T("rec.failed"), Shorten(ex.Message)); }
+                finally { recLock.Release(); }
+            });
+        }
+
+        void PauseRecording()
+        {
+            Settings c;
+            lock (sync)
+            {
+                if (!recActive || recPaused) return;
+                LinkRecording(false);
+                recPauseTicks = NowTicks();
+                // the moment of the press is in the piece being written now, or (the encoder is a few frames behind)
+                // in the next one; both are kept and cut at that moment when the file is made
+                recPausePiece = Math.Max(NewestSegmentIndex(), recStartIndex);
+                recIncludeUpTo = Math.Max(recPausePiece + 1, recLinkedUpTo);
+                recPaused = true;
+                recPausedAtUtc = DateTime.UtcNow;
+                AppendInfo("pause=" + recPauseTicks.ToString(CultureInfo.InvariantCulture) + "," + recPausePiece.ToString(CultureInfo.InvariantCulture));
+                c = cfg;
+            }
+            Log.Info("manual recording paused (cut at " + recPauseTicks + " in piece " + recPausePiece + ")");
+            string details = L.F("rec.paused.d", FormatDuration((int)ManualElapsed.TotalSeconds));
+            if (c != null && c.PauseKey != 0) details += " · " + L.F("rec.paused.key", c.PauseText);
+            RaiseNotify(ToastKind.Paused, L.T("rec.paused"), details);
+            RaiseState();
+        }
+
+        void ResumeRecording()
+        {
+            lock (sync)
+            {
+                if (!recActive || !recPaused) return;
+                long now = NowTicks();
+                int newest = NewestSegmentIndex();
+                // Without re-encoding the recording can only continue at a keyframe = the start of a piece.
+                // Take the latest piece that started at least 1 s before the press: 1–3 s of lead-in.
+                int from = -1;
+                long fromTicks = -1;
+                for (int i = newest; i >= newest - 2 && i >= 0; i--)
+                {
+                    long t = TsCut.FirstVideoPts(PiecePath(i));
+                    if (t >= 0 && t <= now - TsCut.TicksPerSecond) { from = i; fromTicks = t; break; }
+                }
+                if (from < 0 || fromTicks <= recPauseTicks)
+                {
+                    // the lead-in reaches back to the pause itself: nothing to leave out
+                    AppendInfo("resume=none");
+                    Log.Info("manual recording resumed, pause too short to cut anything");
+                }
+                else
+                {
+                    LinkRecording(true, Math.Min(recIncludeUpTo, from - 1));   // all finished by now
+                    if (from > recLinkedUpTo + 1)
+                    {
+                        recStartIndex = from;
+                        recLinkedUpTo = from - 1;
+                    }
+                    AppendInfo("resume=" + from.ToString(CultureInfo.InvariantCulture));
+                    Log.Info(string.Format(CultureInfo.InvariantCulture, "manual recording resumed from piece {0} ({1:F1} s before the press)",
+                                           from, (now - fromTicks) / (double)TsCut.TicksPerSecond));
+                }
+                recPausedTotal += DateTime.UtcNow - recPausedAtUtc;
+                recPaused = false;
+            }
+            RaiseNotify(ToastKind.Recording, L.T("rec.resumed"), L.F("rec.resumed.d", FormatDuration((int)ManualElapsed.TotalSeconds)));
+            RaiseState();
+        }
+
+        void StartRecording()
+        {
+            Settings c;
+            MonitorInfo m;
+            lock (sync)
+            {
+                if (!running || cfg == null || mon == null || !Healthy())
+                {
+                    RaiseNotify(ToastKind.Error, L.T("toast.notrec"), LastError ?? L.T("status.starting").TrimStart('●', ' '));
+                    return;
+                }
+                c = cfg;
+                m = mon;
+            }
+            string folderName = GameDetector.FolderFor(m.Bounds);
+            lock (sync)
+            {
+                recStartIndex = Math.Max(NewestSegmentIndex(), SessionStart());   // includes the piece being written now
+                recLinkedUpTo = recStartIndex - 1;
+                recStartedLocal = DateTime.Now;
+                recStartedUtc = DateTime.UtcNow;
+                recPaused = false;
+                recPausedTotal = TimeSpan.Zero;
+                recFolderName = folderName;
+                recDir = Path.Combine(bufferDir, "rec_" + recStartedLocal.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(recDir);
+                File.WriteAllLines(Path.Combine(recDir, "info.txt"), new[]
+                {
+                    folderName,
+                    recStartedLocal.ToString("o", CultureInfo.InvariantCulture),
+                    c.IsHevc ? "hevc" : "h264",
+                    c.EffectiveSaveFolder,
+                }, Encoding.UTF8);
+                recActive = true;
+            }
+            Log.Info("manual recording started (" + folderName + ", from piece " + recStartIndex + ")");
+            RaiseNotify(ToastKind.Recording, L.T("rec.started"), c.RecordKey != 0 ? L.F("rec.started.d", c.RecordText) : folderName);
+            RaiseState();
+        }
+
+        void StopRecording()
+        {
+            Settings c;
+            lock (sync) { if (!recActive) return; c = cfg; }
+            RaiseNotify(ToastKind.Progress, L.T("rec.saving"), FormatDuration((int)ManualElapsed.TotalSeconds));
+
+            // let the last piece that belongs to the recording finish (≤ 2 s), like for clips
+            int last;
+            lock (sync) last = recPaused ? recIncludeUpTo : NewestSegmentIndex();
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 6000 && IsRecording && NewestSegmentIndex() <= last)
+                Thread.Sleep(100);
+
+            string dir, folderName;
+            DateTime started;
+            lock (sync)
+            {
+                LinkRecording(ff == null || HasExited(ff));
+                recActive = false;
+                recPaused = false;
+                dir = recDir;
+                folderName = recFolderName;
+                started = recStartedLocal;
+            }
+            RaiseState();
+            FinalizeRecording(dir, folderName, started, c.EffectiveSaveFolder, c.IsHevc, false);
+        }
+
+        string PiecePath(int index)
+        {
+            return Path.Combine(bufferDir, "seg_" + index.ToString("D8", CultureInfo.InvariantCulture) + ".ts");
+        }
+
+        /// <summary>Add a line to the recording's info.txt (pauses, so a recovered recording keeps its cuts).</summary>
+        void AppendInfo(string line)
+        {
+            try { File.AppendAllText(Path.Combine(recDir, "info.txt"), line + Environment.NewLine, new UTF8Encoding(false)); }
+            catch (Exception ex) { Log.Error("recording info", ex); }
+        }
+
+        /// <summary>Move a recording that cannot be turned into a video out of the buffer (…\ShRePlay\failed).</summary>
+        string MoveAside(string dir)
+        {
+            try
+            {
+                string root = Path.Combine(Path.GetDirectoryName(bufferDir), "failed");
+                Directory.CreateDirectory(root);
+                string target = Path.Combine(root, Path.GetFileName(dir));
+                for (int i = 2; Directory.Exists(target); i++) target = Path.Combine(root, Path.GetFileName(dir) + "_" + i);
+                Directory.Move(dir, target);
+                return target;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("move recording aside", ex);
+                try { Directory.Delete(dir, true); } catch { }
+                return "(deleted)";
+            }
+        }
+
+        /// <summary>A part of the recording left out by a pause: pieces From..Until-1 are cut at Ticks.</summary>
+        internal struct Cut
+        {
+            public long Ticks;
+            public int From, Until;    // Until = int.MaxValue while still paused
+        }
+
+        /// <summary>Pauses from info.txt lines "pause=ticks,piece" and "resume=piece|none".</summary>
+        internal static List<Cut> ParseCuts(IEnumerable<string> lines)
+        {
+            var cuts = new List<Cut>();
+            Cut? open = null;
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.StartsWith("pause=", StringComparison.Ordinal))
+                {
+                    string[] parts = line.Substring(6).Split(',');
+                    long ticks;
+                    int piece;
+                    if (parts.Length == 2 && long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out ticks)
+                        && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out piece))
+                        open = new Cut { Ticks = ticks, From = piece, Until = int.MaxValue };
+                }
+                else if (line.StartsWith("resume=", StringComparison.Ordinal) && open.HasValue)
+                {
+                    int piece;
+                    if (int.TryParse(line.Substring(7), NumberStyles.Integer, CultureInfo.InvariantCulture, out piece))
+                    {
+                        Cut c = open.Value;
+                        c.Until = piece;
+                        cuts.Add(c);
+                    }
+                    open = null;          // "resume=none": nothing was left out
+                }
+            }
+            if (open.HasValue) cuts.Add(open.Value);   // stopped (or crashed) while paused
+            return cuts;
+        }
+
+        /// <summary>Where a piece has to be cut, or -1.</summary>
+        internal static long CutoffFor(List<Cut> cuts, int index)
+        {
+            foreach (Cut c in cuts)
+                if (index >= c.From && index < c.Until) return c.Ticks;
+            return -1;
+        }
+
+        /// <summary>Hard-link finished pieces into the recording folder (call under lock).</summary>
+        void LinkRecording(bool includeNewest)
+        {
+            LinkRecording(includeNewest, recPaused ? recIncludeUpTo : int.MaxValue);
+        }
+
+        void LinkRecording(bool includeNewest, int upTo)
+        {
+            if (!recActive || recDir == null) return;
+            List<Segment> segs = ListSegments();
+            if (segs.Count == 0) return;
+            int newest = segs[segs.Count - 1].Index;
+            bool live = ff != null && !HasExited(ff);
+            foreach (Segment s in segs)
+            {
+                if (s.Index < recStartIndex || s.Index <= recLinkedUpTo) continue;
+                if (s.Index > upTo) break;                                   // paused
+                if (s.Index == newest && live && !includeNewest) break;     // still being written
+                string target = Path.Combine(recDir, Path.GetFileName(s.Path));
+                try
+                {
+                    if (!File.Exists(target))
+                    {
+                        bool linked = false;
+                        try { linked = Native.CreateHardLink(target, s.Path, IntPtr.Zero); }
+                        catch (EntryPointNotFoundException) { }
+                        catch (DllNotFoundException) { }
+                        if (!linked) File.Copy(s.Path, target);
+                    }
+                    recLinkedUpTo = s.Index;
+                }
+                catch (Exception ex) { Log.Error("link piece " + s.Index, ex); }
+            }
+        }
+
+        readonly HashSet<string> finalizing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void QueueFinalize(string dir, Settings fallback, bool recovered)
+        {
+            lock (finalizing) { if (!finalizing.Add(dir)) return; }
+            string folderName = GameDetector.DesktopFolder, saveRoot = fallback.EffectiveSaveFolder;
+            DateTime started = Directory.GetCreationTime(dir);
+            bool hevc = fallback.IsHevc;
+            try
+            {
+                string[] info = File.ReadAllLines(Path.Combine(dir, "info.txt"), Encoding.UTF8);
+                if (info.Length > 0 && info[0].Length > 0) folderName = info[0];
+                DateTime t;
+                if (info.Length > 1 && DateTime.TryParse(info[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out t)) started = t;
+                if (info.Length > 2) hevc = info[2] == "hevc";
+                if (info.Length > 3 && info[3].Length > 0) saveRoot = info[3];
+            }
+            catch { }
+            Task.Run(() =>
+            {
+                try { FinalizeRecording(dir, folderName, started, saveRoot, hevc, recovered); }
+                finally { lock (finalizing) finalizing.Remove(dir); }
+            });
+        }
+
+        /// <summary>Turn a recording folder into one MP4 next to the clips, then delete the folder.</summary>
+        void FinalizeRecording(string dir, string folderName, DateTime started, string saveRoot, bool hevc, bool recovered)
+        {
+            try
+            {
+                var pieces = new List<Segment>();
+                foreach (string f in Directory.GetFiles(dir, "seg_*.ts"))
+                {
+                    int idx;
+                    if (TryParseIndex(f, out idx)) pieces.Add(new Segment { Index = idx, Path = f });
+                }
+                pieces.Sort((a, b) => a.Index.CompareTo(b.Index));
+                List<Cut> cuts;
+                try { cuts = ParseCuts(File.ReadAllLines(Path.Combine(dir, "info.txt"), Encoding.UTF8)); }
+                catch { cuts = new List<Cut>(); }
+                // pieces from a capture that never got going have no picture; at the start they break the file
+                while (pieces.Count > 0 && !TsCut.StartsWithHeaders(pieces[0].Path)) pieces.RemoveAt(0);
+                // a piece cut entirely away by a pause adds nothing
+                pieces.RemoveAll(pc =>
+                {
+                    long cut = CutoffFor(cuts, pc.Index);
+                    if (cut < 0) return false;
+                    long first = TsCut.FirstVideoPts(pc.Path);
+                    return first >= 0 && first > cut;
+                });
+                if (pieces.Count == 0)
+                {
+                    Log.Info("recording " + dir + " has no video, nothing to save");
+                    try { Directory.Delete(dir, true); } catch { }
+                    RaiseNotify(ToastKind.Error, L.T("rec.failed"), L.T("rec.novideo"));
+                    return;
+                }
+
+                string name = started.ToString("dd.MM.yyyy - HH.mm.ss", CultureInfo.InvariantCulture) + (recovered ? L.T("rec.suffix") : "");
+                // pauses leave a jump in the timestamps: close it instead of a frozen picture
+                bool backup;
+                string file = SaveVideo(pieces, saveRoot, folderName, name, hevc, HasGaps(pieces) || cuts.Count > 0, cuts, out backup);
+                try { Directory.Delete(dir, true); } catch (Exception ex) { Log.Error("delete recording pieces", ex); }
+
+                int seconds = pieces.Count * SegmentSeconds;
+                Log.Info(string.Format("recording saved {0} ({1} s{2})", file, seconds, recovered ? ", recovered" : ""));
+                if (backup) RaiseNotify(ToastKind.Error, L.T("save.blocked"), L.T("save.blocked.d"));
+                else RaiseNotify(ToastKind.Success, L.T(recovered ? "rec.recovered" : "rec.saved"), FormatDuration(seconds) + " · " + folderName);
+            }
+            catch (Exception ex)
+            {
+                // keep the pieces: next start tries again; after 3 failed tries they are put aside (no toast every start)
+                Log.Error("finalize recording " + dir, ex);
+                int tries = 1;
+                try
+                {
+                    string info = Path.Combine(dir, "info.txt");
+                    foreach (string line in File.ReadAllLines(info)) if (line.Trim() == "failed") tries++;
+                    File.AppendAllText(info, "failed" + Environment.NewLine);
+                }
+                catch { }
+                if (tries >= 3)
+                {
+                    string aside = MoveAside(dir);
+                    Log.Info("recording " + dir + " could not be saved " + tries + " times, moved to " + aside);
+                    RaiseNotify(ToastKind.Error, L.T("rec.failed"), L.T("rec.aside"));
+                }
+                else if (!recovered || tries == 1)
+                    RaiseNotify(ToastKind.Error, L.T("rec.failed"), Shorten(ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// ffmpeg arguments that turn byte-joined MPEG-TS pieces into an MP4. With <paramref name="closeGaps"/> a jump of
+        /// more than 1 s in the timestamps (a pause) is removed; smaller differences, like audio starting a moment before
+        /// video after a restart, stay as they were recorded.
+        /// </summary>
+        internal static string RemuxArgs(bool hevc, bool faststart, bool closeGaps, string outPath)
+        {
+            return "-hide_banner -nostdin -loglevel error -y"
+                   + (closeGaps ? " -dts_delta_threshold 1" : "")
+                   + " -f mpegts -i pipe:0 -map 0:v:0 -map 0:a:0? -c copy"
+                   + (hevc ? " -tag:v hvc1" : "")
+                   + (faststart ? " -movflags +faststart" : "")
+                   + " -f mp4 \"" + outPath + "\"";
+        }
+
+        // ---------- buffer files ----------
+
+        internal struct Segment
+        {
+            public int Index;
+            public string Path;
+        }
+
+        List<Segment> ListSegments()
+        {
+            var list = new List<Segment>();
+            try
+            {
+                foreach (string f in Directory.GetFiles(bufferDir, "seg_*.ts"))
+                {
+                    int idx;
+                    if (TryParseIndex(f, out idx)) list.Add(new Segment { Index = idx, Path = f });
+                }
+            }
+            catch (DirectoryNotFoundException) { }
+            list.Sort((a, b) => a.Index.CompareTo(b.Index));
+            return list;
+        }
+
+        internal static bool TryParseIndex(string path, out int index)
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            index = -1;
+            return name.StartsWith("seg_", StringComparison.Ordinal)
+                   && int.TryParse(name.Substring(4), NumberStyles.None, CultureInfo.InvariantCulture, out index);
+        }
+
+        int NewestSegmentIndex()
+        {
+            List<Segment> segs = ListSegments();
+            return segs.Count == 0 ? -1 : segs[segs.Count - 1].Index;
+        }
+
+        int SessionStart()
+        {
+            int idx;
+            return sessionFirstSegment != null && TryParseIndex(Path.GetFileName(sessionFirstSegment), out idx) ? idx : 0;
+        }
+
+        int NextSegmentNumber()
+        {
+            List<Segment> segs = ListSegments();
+            return segs.Count == 0 ? 0 : segs[segs.Count - 1].Index + 1;
+        }
+
+        void DeleteOldSegments()
+        {
+            int keep;
+            int protectFrom = int.MaxValue;
+            lock (sync)
+            {
+                if (cfg == null) return;
+                keep = cfg.BufferSeconds / SegmentSeconds + 3;
+                // keep pieces the recording still needs; while paused only those up to the pause
+                if (recActive && !(recPaused && recLinkedUpTo >= recIncludeUpTo)) protectFrom = recLinkedUpTo + 1;
+            }
+            List<Segment> segs = ListSegments();
+            for (int i = 0; i < segs.Count - keep; i++)
+            {
+                if (segs[i].Index >= protectFrom) break;
+                try { File.Delete(segs[i].Path); } catch { }
+            }
+        }
+
+        void ClearBuffer()
+        {
+            try
+            {
+                if (!Directory.Exists(bufferDir)) return;
+                foreach (string f in Directory.GetFiles(bufferDir))
+                    try { File.Delete(f); } catch { }
+            }
+            catch { }
+        }
+
+        // ---------- ffmpeg command line ----------
+
+        internal static void Bitrates(bool hevc, int height, out int target, out int max)
+        {
+            if (height <= 1080) { target = hevc ? 14 : 20; }
+            else if (height <= 1440) { target = hevc ? 22 : 32; }
+            else { target = hevc ? 42 : 60; }
+            max = target * 3 / 2;
+        }
+
+        /// <summary>Approximate size of one minute of video in MB.</summary>
+        public static int MegabytesPerMinute(bool hevc, int height)
+        {
+            int t, m;
+            Bitrates(hevc, height, out t, out m);
+            return (int)Math.Round((t + 0.192) * 60 / 8.0);
+        }
+
+        static string Seconds(long micros)
+        {
+            // exact decimal seconds, e.g. 1765758000.123456
+            long whole = micros / 1000000, frac = Math.Abs(micros % 1000000);
+            return whole.ToString(CultureInfo.InvariantCulture) + "." + frac.ToString("D6", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Output width for a downscaled recording: same aspect ratio, even number.</summary>
+        internal static int ScaledWidth(int monWidth, int monHeight, int height)
+        {
+            int w = (int)Math.Round(monWidth * (double)height / monHeight);
+            return w - (w % 2);
+        }
+
+        internal static string BuildArgs(bool dda, int outputIdx, long hmonitor, bool scale, int width, int height, bool hevc,
+                                         long originMicros, long launchMicros, string pipeName, int startNumber, string segmentPattern)
+        {
+            // Video: wall-clock timestamps relative to the buffer origin, converted to constant 60 fps, so a GOP of
+            // 120 frames is exactly 2 s and every piece in the buffer is exactly 2 s long.
+            // Audio: sample-accurate stream whose sample 0 is the launch moment (see AudioPipeWriter).
+            // Capture: Windows Graphics Capture (gfxcapture) — survives fullscreen mode switches, respects monitor
+            // rotation and scales on the GPU when a smaller size is wanted. Desktop duplication (ddagrab) is the fallback.
+            string grab;
+            if (dda)
+                grab = "ddagrab=output_idx=" + outputIdx + ":framerate=60:draw_mouse=1";
+            else if (scale)
+                grab = "gfxcapture=hmonitor=" + hmonitor + ":max_framerate=60:capture_cursor=1:width=" + width + ":height=" + height
+                       + ":resize_mode=scale:scale_mode=bicubic";
+            else
+                grab = "gfxcapture=hmonitor=" + hmonitor + ":max_framerate=60:capture_cursor=1";   // 1:1 copy, no filtering
+            int target, max;
+            Bitrates(hevc, height, out target, out max);
+            string video = (hevc ? "-c:v hevc_nvenc -profile:v main" : "-c:v h264_nvenc -profile:v high")
+                           + " -preset p4 -tune hq -rc vbr -b:v " + target + "M -maxrate " + max + "M -bufsize " + (max * 2) + "M"
+                           + " -multipass disabled -spatial-aq 1"
+                           + " -bf 2 -g 120 -no-scenecut 1"
+                           + " -colorspace bt470bg -color_primaries bt709 -color_trc bt709 -color_range tv";
+            return string.Join(" ", new[]
+            {
+                "-hide_banner -stats -stats_period 2 -loglevel warning -xerror",
+                "-use_wallclock_as_timestamps 1 -itsoffset -" + Seconds(originMicros) + " -f lavfi -i \"" + grab + "\"",
+                "-itsoffset " + Seconds(launchMicros - originMicros) + " -f f32le -ar 48000 -ch_layout stereo -i \"\\\\.\\pipe\\" + pipeName + "\"",
+                "-map 0:v:0 -map 1:a:0 -copyts",
+                "-r 60",   // constant 60 fps; with -copyts ffmpeg picks "vscfr" (no filler frames before the first one)
+                video,
+                "-c:a aac -b:a 192k",
+                "-f segment -segment_format mpegts -segment_time " + SegmentSeconds + " -segment_time_delta 0.05",
+                "-segment_start_number " + startNumber + " -reset_timestamps 0 -max_muxing_queue_size 4096",
+                "\"" + segmentPattern + "\"",
+            });
+        }
+
+        // ---------- helpers ----------
+
+        static string UniquePath(string folder, string name, string ext)
+        {
+            string p = Path.Combine(folder, name + ext);
+            for (int i = 2; File.Exists(p) || File.Exists(p + ".part"); i++)
+                p = Path.Combine(folder, name + " (" + i + ")" + ext);
+            return p;
+        }
+
+        internal static string FormatDuration(int seconds)
+        {
+            if (seconds >= 3600)
+                return (seconds / 3600) + ":" + (seconds / 60 % 60).ToString("D2", CultureInfo.InvariantCulture)
+                       + ":" + (seconds % 60).ToString("D2", CultureInfo.InvariantCulture);
+            return (seconds / 60) + ":" + (seconds % 60).ToString("D2", CultureInfo.InvariantCulture);
+        }
+
+        static string Shorten(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            s = s.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return s.Length > 160 ? s.Substring(0, 157) + "…" : s;
+        }
+
+        bool micWarned;
+
+        void MicProblem(string what)
+        {
+            if (micWarned) return;
+            micWarned = true;
+            RaiseNotify(ToastKind.Error, L.T("mic.denied"), L.T("mic.denied.d"));
+        }
+
+        void RaiseNotify(ToastKind kind, string title, string details)
+        {
+            var h = Notify;
+            if (h != null) try { h(kind, title, details); } catch (Exception ex) { Log.Error("notify", ex); }
+        }
+
+        void RaiseState()
+        {
+            var h = StateChanged;
+            if (h != null) try { h(); } catch (Exception ex) { Log.Error("state", ex); }
+        }
+    }
+}

@@ -1,0 +1,10 @@
+# build output
+out/
+*.exe
+!res/*.exe
+store/package/
+store/*.msix
+store/priconfig.xml
+# FFmpeg binaries are too big for GitHub; they ship in the program archive
+ffmpeg*.exe
+ShRePlayCapture.exe
