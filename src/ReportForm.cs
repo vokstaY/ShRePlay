@@ -308,6 +308,7 @@ namespace ShRePlay
             buttons.Controls.Add(view);
             buttons.Controls.Add(later);
             panel.Controls.Add(buttons);
+            panel.Location = new Point(Padding.Left, Padding.Top);   // a plain Form does not move its children by Padding
             Controls.Add(panel);
             AcceptButton = view;
             CancelButton = later;
