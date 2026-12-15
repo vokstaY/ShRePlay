@@ -1,6 +1,6 @@
 #!/bin/bash
 set -e
-cd /home/claude/reclip
+cd "$(dirname "$0")"
 REF=/usr/lib/mono/4.8-api
 mkdir -p out
 dotnet /usr/lib/dotnet/sdk/8.0.134/Roslyn/bincore/csc.dll -nologo -noconfig -nostdlib+ \
