@@ -33,7 +33,9 @@
 ## FFmpeg
 - Сборка BtbN win64 LGPL master N-129980 (NVENC SDK 13.1 → драйвер NVIDIA 610+, только Turing и новее: GTX 16 / RTX 20+). FFmpeg 8.1 не подходит (нет dup_frames у gfxcapture).
 - `ShRePlayCapture.exe` = тот же ffmpeg.exe с добавленным описанием файла (tools/make_capture_exe.py, pefile), чтобы в диспетчере задач было «ShRePlay Capture». Если не запускается — запасной путь ffmpeg.exe.
-- Бинарники в репозиторий не кладём (больше 100 МБ); они лежат в архиве с программой.
+- **Кода FFmpeg в репозитории нет.** ShRePlayCapture.exe — это чужая готовая программа (ffmpeg.exe из сборки BtbN), к которой `tools/make_capture_exe.py` только дописывает описание файла. Скрипт без исходного ffmpeg.exe ничего не сделает.
+- Бинарники в репозиторий не кладём (больше 100 МБ). Проверенная копия — в архиве ShRePlay.zip, который автор прикладывает к релизу v1.6.5 на GitHub (Releases). Брать ffmpeg оттуда, а не скачивать новый: другая сборка может вести себя иначе (у FFmpeg 8.1 нет dup_frames, другая версия NVENC SDK меняет требование к драйверу).
+- Если всё же нужна новая сборка ffmpeg: проверить, что у gfxcapture есть `dup_frames`, `hmonitor`, `width`/`height`, что NVENC SDK 13.x, и прогнать запись/паузу/клип у автора до выпуска.
 - Возможная идея: своя сборка ffmpeg с SDK 13.0 для GTX 900/10.
 
 ## Как устроено (src/)
