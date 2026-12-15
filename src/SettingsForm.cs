@@ -59,6 +59,8 @@ namespace ShRePlay
         string noticeUri;
         readonly Button change = MakeButton(false), open = MakeButton(false), reset = MakeButton(false);
         readonly Button save = MakeButton(true), close = MakeButton(false), logs = MakeButton(false);
+        readonly Button report = MakeButton(false);     // bug icon: "Report a problem"
+        readonly ToolTip tips = new ToolTip();
         readonly Button language = MakeButton(false);
         readonly ContextMenuStrip languageMenu = new ContextMenuStrip();
         readonly TableLayoutPanel root, footer;
@@ -236,8 +238,11 @@ namespace ShRePlay
             save.Click += (s, e) => SaveSettings();
             close.Click += (s, e) => Close();
             logs.Click += (s, e) => OpenFolder(Native.VisibleLocalPath(Path.Combine("ShRePlay", "logs")));
+            report.Click += (s, e) => app.ShowReport(null);
+            report.Padding = new Padding(6, 3, 6, 3);
+            report.ImageAlign = ContentAlignment.MiddleCenter;
             save.Margin = new Padding(0);
-            actions.Controls.AddRange(new Control[] { save, close, logs });
+            actions.Controls.AddRange(new Control[] { save, close, logs, report });
             bottom.Controls.Add(actions, 1, 0);
             AddFull(footer, bottom, new Padding(0, 8, 0, 0));
 
@@ -258,6 +263,17 @@ namespace ShRePlay
             base.OnHandleCreated(e);
             Native.UseDarkTitleBar(Handle);
             Native.UseDarkScrollBars(scroller.Handle);
+            UpdateBugIcon();
+        }
+
+        /// <summary>Drawn for the screen's scaling, so it is not tiny at 150 %.</summary>
+        void UpdateBugIcon()
+        {
+            Image old = report.Image;
+            int size = (int)Math.Round(18 * Ui.Scale(this));
+            report.Image = BugIcon.Make(size, Theme.Text);
+            report.MinimumSize = new Size(0, logs.Height);
+            if (old != null) old.Dispose();
         }
 
         protected override void OnLoad(EventArgs e)
@@ -270,7 +286,7 @@ namespace ShRePlay
         {
             base.WndProc(ref m);
             if (m.Msg == 0x02E0 /* WM_DPICHANGED: moved to a screen with other scaling */ && IsHandleCreated)
-                BeginInvoke((Action)(() => FitToScreen(false)));
+                BeginInvoke((Action)(() => { UpdateBugIcon(); FitToScreen(false); }));
         }
 
         /// <summary>As big as the settings need, but never taller than the screen: then the settings scroll.</summary>
@@ -313,6 +329,7 @@ namespace ShRePlay
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             statusTimer.Stop();
+            tips.Dispose();
             base.OnFormClosed(e);
         }
 
@@ -357,6 +374,8 @@ namespace ShRePlay
             save.Text = L.T("btn.save");
             close.Text = L.T("btn.close");
             logs.Text = L.T("btn.logs");
+            tips.SetToolTip(report, L.T("report.button"));
+            report.AccessibleName = L.T("report.button");
             language.Text = " " + L.Names[L.Index];
             Image old = language.Image;
             language.Image = Flags.Make(L.Code, 22, 15);

@@ -16,6 +16,7 @@ static class UiShot
         L.Set(args[0]);
         Form f;
         if (args[1] == "pick") f = new LanguageForm("ru");
+        else if (args[1] == "crash") f = new CrashOfferForm();
         else if (args[1].StartsWith("gpu"))
         {
             var g = new GpuInfo { VendorId = args[1] == "gpu-amd" ? 0x1002u : GpuInfo.Nvidia,
@@ -31,14 +32,22 @@ static class UiShot
             var rec = new Recorder("ffmpeg");
             if (args[1] == "blocked") typeof(Recorder).GetProperty("BlockedFolder").SetValue(rec, @"C:\Users\Mykola\Videos\ShRePlay");
             if (args[1] == "border") typeof(TrayApp).GetProperty("BorderDenied").SetValue(app, true);
-            if (args[1] != "settings" && args[1] != "blocked" && args[1] != "border")
+            if (args[1] != "settings" && args[1] != "blocked" && args[1] != "border" && !args[1].StartsWith("report"))
             {
                 SetF(rec, "recActive", true);
                 SetF(rec, "recStartedUtc", DateTime.UtcNow.AddSeconds(-83));
                 if (args[1] == "paused") { SetF(rec, "recPaused", true); SetF(rec, "recPausedAtUtc", DateTime.UtcNow.AddSeconds(-10)); }
             }
             typeof(TrayApp).GetProperty("Recorder").SetValue(app, rec);
-            f = new SettingsForm(app);
+            if (args[1].StartsWith("report"))
+            {
+                Log.Init();
+                f = new ReportForm(app, args[1] == "report-crash" ? "2026-12-15 19:41:07 ShRePlay 1.6.6 crashed:\r\nSystem.NullReferenceException: Object reference not set to an instance of an object." : null);
+                if (args[1] == "report-sent")
+                    typeof(ReportForm).GetMethod("ShowStatus", BindingFlags.NonPublic | BindingFlags.Instance)
+                        .Invoke(f, new object[] { L.F("report.sent", BugReport.Email), Theme.Accent });
+            }
+            else f = new SettingsForm(app);
         }
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(10, 10);
