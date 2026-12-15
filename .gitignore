@@ -8,3 +8,5 @@ store/priconfig.xml
 # FFmpeg binaries are too big for GitHub; they ship in the program archive
 ffmpeg*.exe
 ShRePlayCapture.exe
+# local tools for build.ps1 (C# compiler from NuGet)
+.tools/
