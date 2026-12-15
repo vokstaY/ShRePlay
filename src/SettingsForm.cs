@@ -20,7 +20,7 @@ namespace ShRePlay
         public static readonly Color PauseYellow = Color.FromArgb(240, 190, 50);
     }
 
-    internal sealed class SettingsForm : Form
+    internal sealed class SettingsForm : Form, IMessageFilter
     {
         readonly TrayApp app;
         readonly LengthSlider length = new LengthSlider();
@@ -31,9 +31,12 @@ namespace ShRePlay
         readonly HotkeyBox showHotkey = new HotkeyBox();
         readonly Label recordLabel = MakeLabel("", false);
         readonly Label pauseLabel = MakeLabel("", false), showLabel = MakeLabel("", false);
-        readonly Button quickClip = MakeColorButton(Theme.Accent, Color.Black);
-        readonly Button recordButton = MakeColorButton(Theme.Accent, Color.Black);    // Запись / Пауза / Продолжить
-        readonly Button stopButton = MakeColorButton(Theme.RecordRed, Color.White);
+        readonly BigButton clipBig = new BigButton(), recordBig = new BigButton();
+        readonly BigButton pauseBig = new BigButton(), stopBig = new BigButton();     // instead of Record while recording
+        Control recordPair;
+        readonly Button openClips = MakeButton(false);
+        readonly Button back = MakeIconButton(), gear = MakeIconButton();
+        bool onSettings;
         readonly Button autostartStore = MakeButton(false);
         readonly ComboBox monitor = MakeCombo();
         readonly ComboBox resolution = MakeCombo();
@@ -67,7 +70,7 @@ namespace ShRePlay
         readonly ToolTip tips = new ToolTip();
         readonly Button language = MakeButton(false);
         readonly ContextMenuStrip languageMenu = new ContextMenuStrip();
-        readonly TableLayoutPanel root, footer;
+        readonly TableLayoutPanel mainPage, settingsPage, footer, top;
         readonly Panel scroller;
         readonly Timer statusTimer = new Timer { Interval = 1000 };
         List<MonitorInfo> monitors = new List<MonitorInfo>();
@@ -76,7 +79,12 @@ namespace ShRePlay
         string tempError;       // why the folder just picked for temporary files does not work
         string saveError;
 
-        public SettingsForm(TrayApp app)
+        /// <summary>
+        /// One window, two pages. The main page is for using ShRePlay: status, big buttons to save a clip and record,
+        /// what is recorded (monitor, microphone). The settings page (gear, top right) has what is set once; the arrow
+        /// top left comes back. Switching pages keeps unsaved changes; "Save" below applies both pages.
+        /// </summary>
+        public SettingsForm(TrayApp app, bool openSettings = false)
         {
             this.app = app;
             Icon = TrayApp.AppIcon;
@@ -88,22 +96,83 @@ namespace ShRePlay
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96f, 96f);
-            Padding = new Padding(20, 16, 6, 16);
+            Padding = new Padding(20, 12, 6, 16);
 
-            // Settings scroll when the screen is too small (e.g. 1920×1200 at 150 %); status and buttons stay at the bottom.
-            root = new ScalingTable { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(0, 0), Margin = new Padding(0) };
+            // top: [← back] title [⚙ settings]; stays put while the page below scrolls
+            top = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0), Padding = new Padding(0, 0, 0, 4) };
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            header.Font = new Font("Segoe UI Semibold", 15f);
+            header.Anchor = AnchorStyles.Left;
+            header.Margin = new Padding(0);
+            back.Anchor = AnchorStyles.Left;
+            back.Margin = new Padding(0, 0, 8, 0);
+            gear.Anchor = AnchorStyles.Right;
+            back.Click += (s, e) => ShowPage(false);
+            gear.Click += (s, e) => ShowPage(true);
+            top.Controls.Add(back, 0, 0);
+            top.Controls.Add(header, 1, 0);
+            top.Controls.Add(gear, 2, 0);
+
+            // Pages scroll when the screen is too small (e.g. 1920×1200 at 150 %); the top and the buttons below stay.
+            mainPage = NewPage();
+            settingsPage = NewPage();
             footer = new ScalingTable { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Bottom, Margin = new Padding(0) };
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
             scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0), Padding = new Padding(0, 0, 14, 0) };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
 
-            header.Font = new Font("Segoe UI Semibold", 15f);
+            // ---------- main page ----------
             subtitle.MaximumSize = new Size(550, 0);
-            AddFull(root, header, new Padding(0));
-            AddFull(root, subtitle, new Padding(2, 0, 0, 14));
+            AddFull(mainPage, subtitle, new Padding(2, 0, 0, 12));
+            status.MaximumSize = new Size(550, 0);
+            AddFull(mainPage, status, new Padding(0, 0, 0, 8));
 
+            // big buttons: they act right away, like the hotkeys (no need to press "Save").
+            // Right half: Record, or Pause/Resume + Stop while a recording is on (the clip button never moves).
+            var buttons = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Size = new Size(550, 76), Margin = new Padding(0) };
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var recordSlot = new Panel { Dock = DockStyle.Fill, Margin = new Padding(5, 0, 0, 0) };
+            var recordPair = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, Margin = new Padding(0) };
+            recordPair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            recordPair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            recordPair.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            clipBig.Dock = recordBig.Dock = pauseBig.Dock = stopBig.Dock = DockStyle.Fill;
+            clipBig.Margin = new Padding(0, 0, 5, 0);
+            pauseBig.Margin = new Padding(0, 0, 4, 0);
+            pauseBig.Stacked = stopBig.Stacked = true;
+            stopBig.Margin = new Padding(4, 0, 0, 0);
+            clipBig.Click += (s, e) => app.QuickClip();
+            recordBig.Click += (s, e) => app.StartRecording();
+            pauseBig.Click += (s, e) => app.PauseOrResume();
+            stopBig.Click += (s, e) => app.StopRecording();
+            recordPair.Controls.Add(pauseBig, 0, 0);
+            recordPair.Controls.Add(stopBig, 1, 0);
+            recordPair.Visible = false;
+            recordSlot.Controls.Add(recordBig);
+            recordSlot.Controls.Add(recordPair);
+            this.recordPair = recordPair;
+            buttons.Controls.Add(clipBig, 0, 0);
+            buttons.Controls.Add(recordSlot, 1, 0);
+            AddFull(mainPage, buttons, new Padding(0, 0, 0, 8));
+            openClips.Margin = new Padding(0, 0, 0, 10);
+            openClips.Click += (s, e) => OpenFolder(app.CurrentSettings.EffectiveSaveFolder);   // where clips really go now
+            AddFull(mainPage, openClips, openClips.Margin);
+
+            // what gets recorded: may change between sessions (another monitor, a headset), so it stays on the main page
+            monitor.Width = 380;
+            monitor.SelectedIndexChanged += (s, e) => UpdateHints();
+            AddRow(mainPage, monitorLabel, monitor);
+            mic.Width = 380;
+            mic.SelectedIndexChanged += (s, e) => UpdateHints();
+            AddRow(mainPage, micLabel, mic);
+            AddRow(mainPage, null, micHint);
+
+            // ---------- settings page: set once ----------
             // clip length: slider + value
             length.Width = 250;
             length.BackColor = Theme.Back;
@@ -115,8 +184,8 @@ namespace ShRePlay
             var lengthRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
             lengthRow.Controls.Add(length);
             lengthRow.Controls.Add(lengthValue);
-            AddRow(root, lengthLabel, lengthRow);
-            AddRow(root, null, lengthHint);
+            AddRow(settingsPage, lengthLabel, lengthRow);
+            AddRow(settingsPage, null, lengthHint);
 
             foreach (HotkeyBox hb in new[] { hotkey, recordHotkey, pauseHotkey, showHotkey })
             {
@@ -128,50 +197,32 @@ namespace ShRePlay
                 hb.Enter += (s, e) => app.SuspendHotkey();
                 hb.Leave += (s, e) => app.ResumeHotkey();
             }
-            // the buttons act right away, like the hotkeys (no need to press "Save")
-            quickClip.Click += (s, e) => app.QuickClip();
-            recordButton.Click += (s, e) =>
-            {
-                if (app.Recorder.ManualRecording) app.PauseOrResume();
-                else app.StartRecording();
-            };
-            stopButton.Click += (s, e) => app.StopRecording();
-            stopButton.Visible = false;
-            AddRow(root, hotkeyLabel, HotkeyRow(hotkey, quickClip));
-            AddRow(root, recordLabel, HotkeyRow(recordHotkey, recordButton, stopButton));
-            AddRow(root, pauseLabel, pauseHotkey);
-            AddRow(root, showLabel, showHotkey);
-            AddRow(root, null, hotkeyHint);
-
-            monitor.Width = 380;
-            monitor.SelectedIndexChanged += (s, e) => UpdateHints();
-            AddRow(root, monitorLabel, monitor);
+            AddRow(settingsPage, hotkeyLabel, hotkey);
+            AddRow(settingsPage, recordLabel, recordHotkey);
+            AddRow(settingsPage, pauseLabel, pauseHotkey);
+            AddRow(settingsPage, showLabel, showHotkey);
+            AddRow(settingsPage, null, hotkeyHint);
 
             foreach (int r in Settings.ResolutionChoices) resolution.Items.Add(r + "p");
             resolution.SelectedIndexChanged += (s, e) => UpdateHints();
-            AddRow(root, resolutionLabel, resolution);
-            AddRow(root, null, resolutionHint);
+            AddRow(settingsPage, resolutionLabel, resolution);
+            AddRow(settingsPage, null, resolutionHint);
 
             codec.Items.Add("");
             codec.Items.Add("");
             codec.Width = 260;
             codec.SelectedIndexChanged += (s, e) => UpdateHints();
-            AddRow(root, codecLabel, codec);
-            AddRow(root, null, sizeHint);
+            AddRow(settingsPage, codecLabel, codec);
+            AddRow(settingsPage, null, sizeHint);
 
-            mic.Width = 380;
-            mic.SelectedIndexChanged += (s, e) => UpdateHints();
-            AddRow(root, micLabel, mic);
-            AddRow(root, null, micHint);
-
-            AddRow(root, folderLabel, folder);
+            AddRow(settingsPage, folderLabel, folder);
             var folderButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 6), WrapContents = false };
             change.Click += (s, e) => ChooseFolder();
             open.Click += (s, e) => OpenFolder(folder.Text);
             reset.Click += (s, e) => { chosenFolder = ""; ShowFolder(); };
             folderButtons.Controls.AddRange(new Control[] { change, open, reset });
-            AddRow(root, null, folderButtons);
-            AddRow(root, null, folderHint);
+            AddRow(settingsPage, null, folderButtons);
+            AddRow(settingsPage, null, folderHint);
 
             // temporary files: the buffer pieces and clips being put together (like ShadowPlay's "Temporary files")
             foreach (TextBox box in new[] { folder, tempFolder })
@@ -182,22 +233,22 @@ namespace ShRePlay
                 box.BorderStyle = BorderStyle.FixedSingle;
                 box.Width = 380;
             }
-            AddRow(root, tempLabel, tempFolder);
+            AddRow(settingsPage, tempLabel, tempFolder);
             var tempButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 6), WrapContents = false };
             tempChange.Click += (s, e) => ChooseTempFolder();
             tempOpen.Click += (s, e) => OpenFolder(tempFolder.Text);
             tempReset.Click += (s, e) => { chosenTemp = ""; tempError = null; ShowTempFolder(); UpdateHints(); };
             tempButtons.Controls.AddRange(new Control[] { tempChange, tempOpen, tempReset });
-            AddRow(root, null, tempButtons);
-            AddRow(root, null, tempHint);
+            AddRow(settingsPage, null, tempButtons);
+            AddRow(settingsPage, null, tempHint);
 
             sound.ForeColor = Theme.Text;
             sound.AutoSize = true;
             sound.Margin = new Padding(0, 10, 0, 0);
-            AddRow(root, null, sound);
+            AddRow(settingsPage, null, sound);
             soundHint.Margin = new Padding(18, 0, 0, 2);
             soundHint.MaximumSize = new Size(362, 0);
-            AddRow(root, null, soundHint);
+            AddRow(settingsPage, null, soundHint);
             autostart.ForeColor = Theme.Text;
             autostart.AutoSize = true;
             autostart.Margin = new Padding(0, 4, 0, 6);
@@ -210,14 +261,13 @@ namespace ShRePlay
                     try { Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true }); }
                     catch (Exception ex) { Log.Error("startup settings", ex); }
                 };
-                AddRow(root, null, autostartStore);
+                AddRow(settingsPage, null, autostartStore);
             }
-            else AddRow(root, null, autostart);
+            else AddRow(settingsPage, null, autostart);
 
+            // ---------- bottom, the same on both pages ----------
             var line = new Panel { Height = 1, BackColor = Color.FromArgb(60, 60, 68), Dock = DockStyle.Fill };
             AddFull(footer, line, new Padding(0, 10, 0, 10));
-            status.MaximumSize = new Size(550, 0);
-            AddFull(footer, status, new Padding(0, 0, 0, 2));
             error.ForeColor = Theme.Error;
             error.MaximumSize = new Size(550, 0);
             AddFull(footer, error, new Padding(0, 0, 0, 6));
@@ -272,16 +322,65 @@ namespace ShRePlay
             bottom.Controls.Add(actions, 1, 0);
             AddFull(footer, bottom, new Padding(0, 8, 0, 0));
 
-            scroller.Controls.Add(root);
+            scroller.Controls.Add(mainPage);
+            scroller.Controls.Add(settingsPage);
             Controls.Add(scroller);
             Controls.Add(footer);
+            Controls.Add(top);
             AcceptButton = save;
             CancelButton = close;
 
             LoadValues(app.CurrentSettings);
+            onSettings = openSettings;
+            ApplyPage();
             ApplyTexts();
             statusTimer.Tick += (s, e) => RefreshStatus();
             statusTimer.Start();
+        }
+
+        TableLayoutPanel NewPage()
+        {
+            var page = new ScalingTable { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(0, 0), Margin = new Padding(0) };
+            page.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
+            page.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
+            return page;
+        }
+
+        /// <summary>Switches between the main page and the settings page, in the same window.</summary>
+        public void ShowPage(bool settings)
+        {
+            if (settings == onSettings) return;
+            onSettings = settings;
+            ApplyPage();
+            if (!IsHandleCreated) return;
+            FitToScreen(false);
+            // keyboard: Enter on the arrow goes straight back, Enter on the gear straight in again
+            if (settings) back.Focus(); else gear.Focus();
+        }
+
+        void ApplyPage()
+        {
+            SuspendLayout();
+            scroller.AutoScrollPosition = Point.Empty;
+            mainPage.Visible = !onSettings;
+            settingsPage.Visible = onSettings;
+            back.Visible = onSettings;
+            gear.Visible = !onSettings;
+            header.Text = onSettings ? L.T("settings.page") : "ShRePlay";
+            Text = onSettings ? L.T("settings.title") : "ShRePlay";
+            ResumeLayout(true);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            // Esc or Alt+← on the settings page goes back instead of closing the window
+            // (a hotkey box being set handles Esc itself before it gets here)
+            if (onSettings && (keyData == Keys.Escape || keyData == (Keys.Alt | Keys.Left) || keyData == Keys.BrowserBack))
+            {
+                ShowPage(false);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -306,6 +405,14 @@ namespace ShRePlay
             report.Size = about.Size = new Size(logs.Height + (int)Math.Round(4 * k), logs.Height);
             if (old != null) old.Dispose();
             if (oldInfo != null) oldInfo.Dispose();
+            // gear and back arrow at the top: a bit bigger, they are what you look for to move between pages
+            Image oldGear = gear.Image, oldBack = back.Image;
+            int nav = (int)Math.Round(20 * k);
+            gear.Image = NavIcons.Gear(nav, Theme.Text);
+            back.Image = NavIcons.Back(nav, Theme.Text);
+            gear.Size = back.Size = new Size((int)Math.Round(36 * k), (int)Math.Round(36 * k));
+            if (oldGear != null) oldGear.Dispose();
+            if (oldBack != null) oldBack.Dispose();
         }
 
         protected override void OnLoad(EventArgs e)
@@ -317,31 +424,65 @@ namespace ShRePlay
 
         protected override void WndProc(ref Message m)
         {
+            // keyboard "Browser back" key, and mice whose software sends the back button as a command
+            const int WM_APPCOMMAND = 0x0319, APPCOMMAND_BROWSER_BACK = 1;
+            if (m.Msg == WM_APPCOMMAND && onSettings && ((int)((long)m.LParam >> 16) & 0x0FFF) == APPCOMMAND_BROWSER_BACK)
+            {
+                ShowPage(false);
+                m.Result = (IntPtr)1;
+                return;
+            }
             base.WndProc(ref m);
             if (m.Msg == 0x02E0 /* WM_DPICHANGED: moved to a screen with other scaling */ && IsHandleCreated)
                 BeginInvoke((Action)(() => { UpdateBugIcon(); FitToScreen(false); }));
         }
 
-        /// <summary>As big as the settings need, but never taller than the screen: then the settings scroll.</summary>
+        /// <summary>
+        /// The mouse's back button (mouse 4, XBUTTON1) goes back from the settings page, like in a browser, wherever the
+        /// pointer is in this window. Caught before any control gets it: a box or list under the pointer would keep it.
+        /// </summary>
+        public bool PreFilterMessage(ref Message m)
+        {
+            const int WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C, XBUTTON1 = 1;
+            if ((m.Msg != WM_XBUTTONDOWN && m.Msg != WM_XBUTTONUP) || !onSettings || IsDisposed) return false;
+            if ((((long)m.WParam >> 16) & 0xFFFF) != XBUTTON1) return false;
+            Control target = Control.FromHandle(m.HWnd);
+            if (target == null || target.FindForm() != this) return false;
+            if (m.Msg == WM_XBUTTONUP) ShowPage(false);   // on release, like a browser; the press is eaten too
+            return true;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            Application.AddMessageFilter(this);
+            // nothing focused at first: otherwise the big clip button would be, and Enter or Space would save a clip
+            ActiveControl = null;
+        }
+
+        /// <summary>
+        /// As tall as the page shown needs, but never taller than the screen: then the page scrolls. Both pages get the
+        /// same width, and the window is placed so the taller page fits below the same top edge: switching pages
+        /// only moves the bottom edge.
+        /// </summary>
         void FitToScreen(bool center)
         {
             if (!IsHandleCreated) return;
             Rectangle area = Screen.FromControl(this).WorkingArea;
-            Size content = root.GetPreferredSize(Size.Empty);
+            Size mainSize = mainPage.GetPreferredSize(Size.Empty), moreSize = settingsPage.GetPreferredSize(Size.Empty);
+            int contentW = Math.Max(mainSize.Width, moreSize.Width);
             int chromeW = Width - ClientSize.Width, chromeH = Height - ClientSize.Height;
-            int w = content.Width + Padding.Horizontal + scroller.Padding.Horizontal;
-            footer.Width = content.Width;
-            int footerH = footer.GetPreferredSize(new Size(content.Width, 0)).Height;
-            int h = content.Height + footerH + Padding.Vertical;
+            int w = contentW + Padding.Horizontal + scroller.Padding.Horizontal;
+            int fixedH = top.GetPreferredSize(new Size(w - Padding.Horizontal, 0)).Height
+                         + footer.GetPreferredSize(new Size(contentW, 0)).Height + Padding.Vertical;
             int maxH = area.Height - chromeH - 8;
-            if (h > maxH)
-            {
-                h = maxH;
+            int tallest = Math.Min(maxH, fixedH + Math.Max(mainSize.Height, moreSize.Height));
+            int h = Math.Min(maxH, fixedH + (onSettings ? moreSize.Height : mainSize.Height));
+            if (fixedH + Math.Max(mainSize.Height, moreSize.Height) > maxH)
                 w += SystemInformation.VerticalScrollBarWidth;   // room for the scroll bar, so no sideways one appears
-            }
             w = Math.Min(w, area.Width - chromeW);
             ClientSize = new Size(w, h);
-            if (center) Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + Math.Max(0, (area.Height - Height) / 2));
+            if (center) Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + Math.Max(0, (area.Height - tallest - chromeH) / 2));
             else if (Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
         }
 
@@ -361,6 +502,7 @@ namespace ShRePlay
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            Application.RemoveMessageFilter(this);
             statusTimer.Stop();
             tips.Dispose();
             base.OnFormClosed(e);
@@ -370,8 +512,14 @@ namespace ShRePlay
         void ApplyTexts()
         {
             SuspendLayout();
-            Text = L.T("settings.title");
+            header.Text = onSettings ? L.T("settings.page") : "ShRePlay";
+            Text = onSettings ? L.T("settings.title") : "ShRePlay";
+            tips.SetToolTip(gear, L.T("settings.page"));
+            gear.AccessibleName = L.T("settings.page");
+            tips.SetToolTip(back, L.T("back"));
+            back.AccessibleName = L.T("back");
             subtitle.Text = L.T("settings.subtitle");
+            openClips.Text = L.T("tray.open");
             lengthLabel.Text = L.T("length");
             lengthHint.Text = L.T("length.hint");
             lengthValue.Text = L.Duration(length.Seconds);
@@ -380,8 +528,6 @@ namespace ShRePlay
             recordLabel.Text = L.T("hotkey.record");
             pauseLabel.Text = L.T("hotkey.pause");
             showLabel.Text = L.T("hotkey.show");
-            quickClip.Text = L.T("btn.quick");
-            stopButton.Text = L.T("btn.stop");
             foreach (HotkeyBox hb in new[] { hotkey, recordHotkey, pauseHotkey, showHotkey })
                 if (!hb.Focused) hb.SetHotkey(hb.Mods, hb.Key);     // "Нет" / "None" in the new language
             autostartStore.Text = L.T("autostart.store");
@@ -686,54 +832,47 @@ namespace ShRePlay
             if (changed && IsHandleCreated && Visible) FitToScreen(false);
         }
 
-        /// <summary>Record → Pause (yellow) ↔ Resume (green), plus a red Stop while a recording is on.</summary>
+        /// <summary>
+        /// Save clip | Record, and while recording: Save clip | Pause (yellow) or Resume (green) | Stop (red).
+        /// The second line shows the hotkeys and the clip length that work now, i.e. the saved ones.
+        /// </summary>
         void UpdateRecordButtons(Recorder r)
         {
+            Settings s = app.CurrentSettings;
             bool rec = r.ManualRecording, paused = rec && r.ManualPaused;
-            string text = L.T(paused ? "btn.resume" : rec ? "btn.pause" : "btn.rec");
-            Color back = rec && !paused ? Theme.PauseYellow : Theme.Accent;
-            if (recordButton.Text != text) recordButton.Text = text;
-            if (recordButton.BackColor != back)
+            string clipKey = s.HotkeyKey != 0 ? s.HotkeyText : null, recKey = s.RecordKey != 0 ? s.RecordText : null;
+            string pauseKey = s.PauseKey != 0 ? s.PauseText : null;
+            string clipSub = L.F("clip.last", L.Duration(s.BufferSeconds)) + (clipKey != null ? "  ·  " + clipKey : "");
+            clipBig.Set(L.T("tray.save"), clipSub, BigButton.Glyph.Clip, Theme.Accent, Color.Black);
+            recordBig.Set(L.T("tray.rec.start"), recKey, BigButton.Glyph.Record, Theme.Input, Theme.Text);
+            pauseBig.Set(L.T(paused ? "btn.resume" : "btn.pause"), pauseKey, paused ? BigButton.Glyph.Resume : BigButton.Glyph.Pause,
+                         paused ? Theme.Accent : Theme.PauseYellow, Color.Black);
+            stopBig.Set(L.T("btn.stop"), recKey, BigButton.Glyph.Stop, Theme.RecordRed, Color.White);
+            if (recordPair.Visible != rec)
             {
-                recordButton.BackColor = back;
-                recordButton.FlatAppearance.MouseOverBackColor = ControlPaint.Light(back, 0.25f);
-                recordButton.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(back, 0.05f);
+                recordPair.Visible = rec;
+                recordBig.Visible = !rec;
             }
-            if (stopButton.Visible != rec) stopButton.Visible = rec;
-        }
-
-        static FlowLayoutPanel HotkeyRow(HotkeyBox box, params Button[] buttons)
-        {
-            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-            row.Controls.Add(box);
-            foreach (Button b in buttons)
-            {
-                b.Margin = new Padding(6, 3, 0, 0);
-                row.Controls.Add(b);
-            }
-            return row;
         }
 
         // ---------- small control factories ----------
 
-        static Button MakeColorButton(Color back, Color fore)
+        /// <summary>Gear / back arrow at the top: just the icon, a background only when the mouse is over it.</summary>
+        static Button MakeIconButton()
         {
             var b = new Button
             {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                AutoSize = false,
                 FlatStyle = FlatStyle.Flat,
-                BackColor = back,
-                ForeColor = fore,
-                Padding = new Padding(8, 0, 8, 0),
-                MinimumSize = new Size(0, 26),
+                BackColor = Theme.Back,
+                Padding = Padding.Empty,
+                ImageAlign = ContentAlignment.MiddleCenter,
                 Cursor = Cursors.Hand,
-                Font = new Font("Segoe UI Semibold", 9f),
-                UseMnemonic = false,
+                Size = new Size(36, 36),
             };
             b.FlatAppearance.BorderSize = 0;
-            b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(back, 0.25f);
-            b.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(back, 0.05f);
+            b.FlatAppearance.MouseOverBackColor = Theme.Input;
+            b.FlatAppearance.MouseDownBackColor = Color.FromArgb(62, 62, 72);
             return b;
         }
 

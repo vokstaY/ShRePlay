@@ -55,7 +55,7 @@ static class UiShot
                     typeof(ReportForm).GetMethod("ShowStatus", BindingFlags.NonPublic | BindingFlags.Instance)
                         .Invoke(f, new object[] { L.F("report.sent", BugReport.Email), Theme.Accent });
             }
-            else f = new SettingsForm(app);
+            else f = new SettingsForm(app, args.Length > 2 && args[2] == "page");   // "page": open on the settings page
         }
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(10, 10);
