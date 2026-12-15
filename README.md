@@ -22,3 +22,6 @@ Instant replay and screen recording for Windows 11 with NVIDIA NVENC — a light
 | `PROJECT-NOTES.md` | design decisions, solved problems, Store data, ideas — read this first |
 
 FFmpeg (BtbN win64 LGPL build N-129980, NVENC SDK 13.1) is not in the repository: it is too big for GitHub and ships with the program archive.
+
+## License
+© 2026 vokstaY. All rights reserved. The source is public so you can see how ShRePlay works and what changes; no license is granted to copy, modify or redistribute it. FFmpeg, shipped as `ShRePlayCapture.exe`, is under its own license (LGPL), see `dist/ffmpeg-LICENSE.txt`.
