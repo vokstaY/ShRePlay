@@ -41,6 +41,7 @@ namespace ShRePlay
         readonly ComboBox mic = MakeCombo();
         readonly Label micLabel = MakeLabel("", false), micHint = MakeLabel("", true);
         readonly TextBox folder = new TextBox();
+        readonly TextBox tempFolder = new TextBox();
         readonly CheckBox autostart = new CheckBox();
         readonly CheckBox sound = new CheckBox();
         readonly Label soundHint = MakeLabel("", true);
@@ -52,12 +53,14 @@ namespace ShRePlay
         readonly Label resolutionLabel = MakeLabel("", false), resolutionHint = MakeLabel("", true);
         readonly Label codecLabel = MakeLabel("", false), sizeHint = MakeLabel("", true);
         readonly Label folderLabel = MakeLabel("", false), folderHint = MakeLabel("", true);
+        readonly Label tempLabel = MakeLabel("", false), tempHint = MakeLabel("", true);
         readonly Label status = MakeLabel("", false);
         readonly Label error = MakeLabel("", false);
         readonly Label notice = MakeLabel("", false);
         readonly Button noticeButton = MakeButton(false);
         string noticeUri;
         readonly Button change = MakeButton(false), open = MakeButton(false), reset = MakeButton(false);
+        readonly Button tempChange = MakeButton(false), tempOpen = MakeButton(false), tempReset = MakeButton(false);
         readonly Button save = MakeButton(true), close = MakeButton(false), logs = MakeButton(false);
         readonly Button report = MakeButton(false);     // bug icon: "Report a problem"
         readonly Button about = MakeButton(false);      // "i" icon: About ShRePlay
@@ -69,6 +72,8 @@ namespace ShRePlay
         readonly Timer statusTimer = new Timer { Interval = 1000 };
         List<MonitorInfo> monitors = new List<MonitorInfo>();
         string chosenFolder;
+        string chosenTemp;
+        string tempError;       // why the folder just picked for temporary files does not work
         string saveError;
 
         public SettingsForm(TrayApp app)
@@ -104,7 +109,7 @@ namespace ShRePlay
             length.BackColor = Theme.Back;
             length.Font = Font;
             length.Margin = new Padding(0, 4, 0, 0);
-            length.ValueChanged += (s, e) => lengthValue.Text = L.Duration(length.Seconds);
+            length.ValueChanged += (s, e) => { lengthValue.Text = L.Duration(length.Seconds); UpdateHints(); };
             lengthValue.Font = new Font("Segoe UI Semibold", 10f);
             lengthValue.Margin = new Padding(8, 6, 0, 0);
             var lengthRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
@@ -159,11 +164,6 @@ namespace ShRePlay
             AddRow(root, micLabel, mic);
             AddRow(root, null, micHint);
 
-            folder.ReadOnly = true;
-            folder.BackColor = Theme.Input;
-            folder.ForeColor = Theme.Text;
-            folder.BorderStyle = BorderStyle.FixedSingle;
-            folder.Width = 380;
             AddRow(root, folderLabel, folder);
             var folderButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 6), WrapContents = false };
             change.Click += (s, e) => ChooseFolder();
@@ -172,6 +172,24 @@ namespace ShRePlay
             folderButtons.Controls.AddRange(new Control[] { change, open, reset });
             AddRow(root, null, folderButtons);
             AddRow(root, null, folderHint);
+
+            // temporary files: the buffer pieces and clips being put together (like ShadowPlay's "Temporary files")
+            foreach (TextBox box in new[] { folder, tempFolder })
+            {
+                box.ReadOnly = true;
+                box.BackColor = Theme.Input;
+                box.ForeColor = Theme.Text;
+                box.BorderStyle = BorderStyle.FixedSingle;
+                box.Width = 380;
+            }
+            AddRow(root, tempLabel, tempFolder);
+            var tempButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 6), WrapContents = false };
+            tempChange.Click += (s, e) => ChooseTempFolder();
+            tempOpen.Click += (s, e) => OpenFolder(tempFolder.Text);
+            tempReset.Click += (s, e) => { chosenTemp = ""; tempError = null; ShowTempFolder(); UpdateHints(); };
+            tempButtons.Controls.AddRange(new Control[] { tempChange, tempOpen, tempReset });
+            AddRow(root, null, tempButtons);
+            AddRow(root, null, tempHint);
 
             sound.ForeColor = Theme.Text;
             sound.AutoSize = true;
@@ -383,6 +401,10 @@ namespace ShRePlay
             open.Text = L.T("folder.open");
             reset.Text = L.T("folder.default");
             folderHint.Text = L.T("folder.hint");
+            tempLabel.Text = L.T("temp");
+            tempChange.Text = L.T("folder.change");
+            tempOpen.Text = L.T("folder.open");
+            tempReset.Text = L.T("folder.default");
             autostart.Text = L.T("autostart");
             sound.Text = L.T("sound");
             soundHint.Text = L.T("sound.hint");
@@ -437,6 +459,8 @@ namespace ShRePlay
             FillMics(s.Mic);
             chosenFolder = s.SaveFolder;
             ShowFolder();
+            chosenTemp = s.TempFolder;
+            ShowTempFolder();
             autostart.Checked = s.AutoStart;
             sound.Checked = s.Sound;
         }
@@ -444,6 +468,20 @@ namespace ShRePlay
         void ShowFolder()
         {
             folder.Text = new Settings { SaveFolder = chosenFolder }.EffectiveSaveFolder;
+        }
+
+        /// <summary>Where the temporary files really go: ShRePlay's own folder inside the chosen one.</summary>
+        void ShowTempFolder()
+        {
+            tempFolder.Text = string.IsNullOrWhiteSpace(chosenTemp) ? Native.VisibleLocalPath("ShRePlay") : Recorder.TempRootFor(chosenTemp);
+        }
+
+        /// <summary>Output height for the size estimates: never above the monitor's own.</summary>
+        int SelectedHeight()
+        {
+            var m = monitor.SelectedItem as MonitorInfo;
+            int res = resolution.SelectedIndex >= 0 ? Settings.ResolutionChoices[resolution.SelectedIndex] : 1440;
+            return m != null && m.Height < res ? m.Height : res;
         }
 
         void UpdateHints()
@@ -460,8 +498,13 @@ namespace ShRePlay
                 resolutionHint.Text = L.F("res.scale", m.Width, m.Height, res);
             else
                 resolutionHint.Text = L.T("res.native");
+            bool hevc = codec.SelectedIndex == 1;
             sizeHint.Text = L.F(SelectedMic() == AudioPipeWriter.MicNone ? "size.hint" : "size.hint.mic",
-                                Recorder.MegabytesPerMinute(codec.SelectedIndex == 1, actual));
+                                Recorder.MegabytesPerMinute(hevc, actual));
+            // honest numbers: the buffer is small, but it is written all the time
+            tempHint.ForeColor = tempError != null ? Theme.Error : Theme.Muted;
+            tempHint.Text = tempError ?? L.F("temp.hint", L.Gigabytes(Recorder.BufferBytes(hevc, actual, length.Seconds)),
+                                               L.Gigabytes(Recorder.MegabytesPerMinute(hevc, actual) * 60L * 1000000));
         }
 
         sealed class MicItem
@@ -517,6 +560,31 @@ namespace ShRePlay
             }
         }
 
+        void ChooseTempFolder()
+        {
+            using (var dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = L.T("temp.dialog");
+                dlg.ShowNewFolderButton = true;
+                if (!string.IsNullOrWhiteSpace(chosenTemp)) dlg.SelectedPath = chosenTemp;
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                string picked = dlg.SelectedPath;
+                // a folder in ShRePlay's own temporary files means the default place (e.g. "D:\X\ShRePlay temp" picked again)
+                if (string.Equals(Path.GetFileName(picked.TrimEnd('\\')), Recorder.TempSubfolder, StringComparison.OrdinalIgnoreCase))
+                    picked = Path.GetDirectoryName(picked.TrimEnd('\\')) ?? picked;
+                Cursor = Cursors.WaitCursor;
+                try { tempError = Recorder.CheckTempFolder(picked, Recorder.TempBytesNeeded(codec.SelectedIndex == 1, SelectedHeight(), length.Seconds), false); }
+                finally { Cursor = Cursors.Default; }
+                if (tempError == null)
+                {
+                    chosenTemp = picked;
+                    ShowTempFolder();
+                }
+                UpdateHints();
+                FitToScreen(false);
+            }
+        }
+
         static void OpenFolder(string path)
         {
             try
@@ -546,6 +614,7 @@ namespace ShRePlay
             s.Codec = codec.SelectedIndex == 1 ? "hevc" : "h264";
             s.Mic = SelectedMic();
             s.SaveFolder = chosenFolder ?? "";
+            s.TempFolder = chosenTemp ?? "";
             s.AutoStart = autostart.Checked;
             s.Sound = sound.Checked;
 
@@ -598,6 +667,10 @@ namespace ShRePlay
                 button = L.T("notice.cfa.btn");
                 uri = "windowsdefender://allowappthroughfolder/";
             }
+            else if (r.TempFallbackFor != null)
+            {
+                text = L.F("temp.notice", r.TempFallbackFor, r.TempProblem);
+            }
             else if (app.BorderDenied)
             {
                 text = L.T("notice.border");
@@ -608,7 +681,8 @@ namespace ShRePlay
             notice.Text = text ?? "";
             noticeButton.Text = button ?? "";
             noticeUri = uri;
-            notice.Visible = noticeButton.Visible = text != null;
+            notice.Visible = text != null;
+            noticeButton.Visible = text != null && button != null;
             if (changed && IsHandleCreated && Visible) FitToScreen(false);
         }
 

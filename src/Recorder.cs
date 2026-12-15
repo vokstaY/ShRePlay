@@ -23,7 +23,12 @@ namespace ShRePlay
         const long MaxOriginAgeMicros = 20L * 3600 * 1000000;   // keep MPEG-TS timestamps far from their 26.5 h wrap
 
         string ffmpegPath;
-        readonly string bufferDir;
+        // <temporary files folder>\buffer. That folder also holds "saving" (clips being put together) and "failed".
+        // Default %LOCALAPPDATA%\ShRePlay; the user can choose another drive (Settings.TempFolder).
+        volatile string bufferDir;
+        string tempFallbackFor;         // chosen temporary files folder that did not work: the default one is used meanwhile
+        string tempProblem;             // why, in words for the user
+        bool tidiedStaging;
         readonly object sync = new object();
         readonly SemaphoreSlim saveLock = new SemaphoreSlim(1, 1);
 
@@ -84,7 +89,7 @@ namespace ShRePlay
         public Recorder(string ffmpegPath)
         {
             this.ffmpegPath = ffmpegPath;
-            bufferDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShRePlay", "buffer");
+            bufferDir = Path.Combine(DefaultTempRoot, "buffer");
             try
             {
                 if (Directory.Exists(StagingDir))
@@ -153,12 +158,18 @@ namespace ShRePlay
                     justClosed = recDir;
                     RaiseState();
                 }
-                if (Directory.Exists(bufferDir))
-                    foreach (string dir in Directory.GetDirectories(bufferDir, "rec_*"))
-                        QueueFinalize(dir, settings, dir != justClosed);
                 cfg = settings.Clone();
                 List<MonitorInfo> monitors = Monitors.Enumerate();
                 mon = Monitors.Pick(monitors, cfg.MonitorDevice);
+                if (mon != null)
+                {
+                    useDda = cfg.Capture == "dda";
+                    scaling = !useDda && mon.Height > cfg.Resolution;
+                    outHeight = scaling ? cfg.Resolution : mon.Height;
+                }
+                string oldRoot = TempRoot;
+                bufferDir = Path.Combine(PickTempRoot(cfg, mon != null ? outHeight : cfg.Resolution), "buffer");
+                TidyTempFolders(oldRoot, settings, justClosed);
                 if (mon == null)
                 {
                     LastError = L.T("err.nomonitor");
@@ -166,10 +177,14 @@ namespace ShRePlay
                     RaiseState();
                     return;
                 }
-                useDda = cfg.Capture == "dda";
-                scaling = !useDda && mon.Height > cfg.Resolution;
-                outHeight = scaling ? cfg.Resolution : mon.Height;
-                Directory.CreateDirectory(bufferDir);
+                try { Directory.CreateDirectory(bufferDir); }
+                catch (Exception ex)
+                {
+                    if (SamePath(TempRoot, DefaultTempRoot)) throw;
+                    UseDefaultTemp(cfg.TempFolder, L.F("temp.err.write", cfg.TempFolder, Shorten(ex.Message)));   // gone in between
+                    bufferDir = Path.Combine(DefaultTempRoot, "buffer");
+                    Directory.CreateDirectory(bufferDir);
+                }
                 ClearBuffer();
                 originMicros = Native.NowMicros();
                 lastSavedIndex = -1;
@@ -195,7 +210,10 @@ namespace ShRePlay
                           || cfg.Codec != settings.Codec
                           || cfg.Capture != settings.Capture
                           || cfg.Resolution != settings.Resolution
-                          || !string.Equals(cfg.MonitorDevice, settings.MonitorDevice, StringComparison.OrdinalIgnoreCase);
+                          || !string.Equals(cfg.MonitorDevice, settings.MonitorDevice, StringComparison.OrdinalIgnoreCase)
+                          || !SamePath(TempRootFor(cfg.TempFolder), TempRootFor(settings.TempFolder))
+                          || tempFallbackFor != null;          // "Save" tries the chosen temporary files folder again
+                if (restart) tempFallbackFor = null;
                 if (!restart)
                 {
                     cfg = settings.Clone();
@@ -417,6 +435,7 @@ namespace ShRePlay
                     bool produced = SessionProducedVideo();
                     Log.Info(string.Format("ffmpeg exited (code {0}) after {1:F1} s: {2} [{3}]", code, up, lastFfLine, lastProgress));
                     StopProcess();
+                    if (TempFolderFailed()) return;
                     fastFailures = up < 6 ? fastFailures + 1 : 0;
                     if (up >= 6)
                     {
@@ -457,6 +476,7 @@ namespace ShRePlay
                 }
                 if (ff == null && DateTime.UtcNow >= nextRestartUtc)
                 {
+                    if (TempFolderFailed()) return;
                     if (!recActive && Native.NowMicros() - originMicros > MaxOriginAgeMicros && saveLock.Wait(0))
                     {
                         try { ClearBuffer(); originMicros = Native.NowMicros(); lastSavedIndex = -1; generation++; }
@@ -512,6 +532,7 @@ namespace ShRePlay
                         bool produced = SessionProducedVideo();
                         Log.Info("no new video for a while (last line: " + lastFfLine + " [" + lastProgress + "]), restarting capture");
                         StopProcess();
+                        if (TempFolderFailed()) return;
                         if (StalledSession(produced)) return;
                         nextRestartUtc = DateTime.UtcNow;
                         LaunchProcess();
@@ -969,12 +990,13 @@ namespace ShRePlay
             catch (Exception ex) { Log.Error("recording info", ex); }
         }
 
-        /// <summary>Move a recording that cannot be turned into a video out of the buffer (…\ShRePlay\failed).</summary>
+        /// <summary>Move a recording that cannot be turned into a video out of the buffer, into "failed" next to it
+        /// (…\ShRePlay\failed, or on the chosen drive: a folder cannot be moved to another drive).</summary>
         string MoveAside(string dir)
         {
             try
             {
-                string root = Path.Combine(Path.GetDirectoryName(bufferDir), "failed");
+                string root = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(dir)), "failed");
                 Directory.CreateDirectory(root);
                 string target = Path.Combine(root, Path.GetFileName(dir));
                 for (int i = 2; Directory.Exists(target); i++) target = Path.Combine(root, Path.GetFileName(dir) + "_" + i);
@@ -1126,6 +1148,7 @@ namespace ShRePlay
                 {
                     Log.Info("recording " + dir + " has no video, nothing to save");
                     try { Directory.Delete(dir, true); } catch { }
+                    LeftRecordingFolder(dir);
                     RaiseNotify(ToastKind.Error, L.T("rec.failed"), L.T("rec.novideo"));
                     return;
                 }
@@ -1135,6 +1158,7 @@ namespace ShRePlay
                 bool backup;
                 string file = SaveVideo(pieces, saveRoot, folderName, name, hevc, HasGaps(pieces) || cuts.Count > 0, cuts, out backup);
                 try { Directory.Delete(dir, true); } catch (Exception ex) { Log.Error("delete recording pieces", ex); }
+                LeftRecordingFolder(dir);
 
                 int seconds = pieces.Count * SegmentSeconds;
                 Log.Info(string.Format("recording saved {0} ({1} s{2})", file, seconds, recovered ? ", recovered" : ""));
@@ -1157,7 +1181,9 @@ namespace ShRePlay
                 {
                     string aside = MoveAside(dir);
                     Log.Info("recording " + dir + " could not be saved " + tries + " times, moved to " + aside);
-                    RaiseNotify(ToastKind.Error, L.T("rec.failed"), L.T("rec.aside"));
+                    string asideRoot = Path.GetDirectoryName(aside) ?? "";
+                    RaiseNotify(ToastKind.Error, L.T("rec.failed"),
+                                SamePath(asideRoot, Path.Combine(DefaultTempRoot, "failed")) || aside == "(deleted)" ? L.T("rec.aside") : L.F("rec.aside.at", asideRoot));
                 }
                 else if (!recovered || tries == 1)
                     RaiseNotify(ToastKind.Error, L.T("rec.failed"), Shorten(ex.Message));
@@ -1179,6 +1205,252 @@ namespace ShRePlay
                    + " -f mp4 \"" + outPath + "\"";
         }
 
+        // ---------- temporary files folder ----------
+
+        /// <summary>ShRePlay's own folder in AppData: the default place for the buffer (also logs and reports live here).</summary>
+        public static string DefaultTempRoot
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShRePlay"); }
+        }
+
+        /// <summary>
+        /// ShRePlay's folder inside the one the user chose. Never the chosen folder itself: the buffer deletes every
+        /// file in its folder, and a chosen D:\ or D:\Games must not lose anything.
+        /// </summary>
+        public const string TempSubfolder = "ShRePlay temp";
+
+        public static string TempRootFor(string chosen)
+        {
+            return string.IsNullOrWhiteSpace(chosen) ? DefaultTempRoot : Path.Combine(chosen.Trim(), TempSubfolder);
+        }
+
+        /// <summary>Where the buffer and clips being put together are right now.</summary>
+        public string TempRoot { get { return Path.GetDirectoryName(bufferDir); } }
+
+        /// <summary>The chosen temporary files folder when it does not work and the default one is used instead, or null.</summary>
+        public string TempFallbackFor { get { lock (sync) return tempFallbackFor; } }
+
+        /// <summary>Why <see cref="TempFallbackFor"/> does not work.</summary>
+        public string TempProblem { get { lock (sync) return tempProblem; } }
+
+        internal static bool SamePath(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return string.IsNullOrEmpty(a) && string.IsNullOrEmpty(b);
+            try
+            {
+                a = Path.GetFullPath(a);
+                b = Path.GetFullPath(b);
+            }
+            catch { }
+            return string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Size of the buffer pieces for a clip length (plus the few pieces kept on top).</summary>
+        public static long BufferBytes(bool hevc, int height, int seconds)
+        {
+            return MegabytesPerMinute(hevc, height) * 1000000L * (seconds + 3 * SegmentSeconds) / 60;
+        }
+
+        /// <summary>Free space the temporary files folder needs: the buffer, one full clip being put together, some room.</summary>
+        public static long TempBytesNeeded(bool hevc, int height, int seconds)
+        {
+            return 2 * BufferBytes(hevc, height, seconds) + 256L * 1000 * 1000;
+        }
+
+        const long MinFreeWhileRunning = 256L * 1000 * 1000;
+
+        /// <summary>
+        /// Why the buffer cannot go to the chosen folder, in words for the user, or null when it can. Creates ShRePlay's
+        /// folder there and writes a test file, so a folder Windows protects or a read-only drive shows up right away.
+        /// <paramref name="keep"/> = false removes that folder again if it was not there before (the settings window
+        /// checks a choice that may still be cancelled).
+        /// </summary>
+        internal static string CheckTempFolder(string chosen, long needBytes, bool keep)
+        {
+            chosen = (chosen ?? "").Trim();
+            try
+            {
+                if (chosen.Length == 0 || !Path.IsPathRooted(chosen) || chosen.StartsWith(@"\\", StringComparison.Ordinal))
+                {
+                    Log.Info("temporary files folder " + chosen + ": not on a local drive");
+                    return L.T("temp.err.local");
+                }
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(chosen)));
+                string name = drive.Name.TrimEnd('\\');
+                if (drive.DriveType == DriveType.Network || drive.DriveType == DriveType.CDRom)
+                {
+                    Log.Info("temporary files folder " + chosen + ": " + drive.DriveType + " drive");
+                    return L.T("temp.err.local");
+                }
+                if (!drive.IsReady)
+                {
+                    Log.Info("temporary files folder " + chosen + ": drive " + name + " not ready");
+                    return L.F("temp.err.drive", name);
+                }
+                string format = drive.DriveFormat ?? "";
+                if (format.StartsWith("FAT", StringComparison.OrdinalIgnoreCase))
+                {
+                    // the buffer itself would work, but a clip or recording over 4 GB cannot be put together there
+                    Log.Info("temporary files folder " + chosen + ": " + format);
+                    return L.F("temp.err.fat", name);
+                }
+                long free = drive.AvailableFreeSpace;
+                if (free < needBytes)
+                {
+                    Log.Info(string.Format(CultureInfo.InvariantCulture, "temporary files folder {0}: {1} MB free, {2} MB needed",
+                                           chosen, free / 1000000, needBytes / 1000000));
+                    return L.F("temp.err.space", name, L.Gigabytes(free), L.Gigabytes(needBytes));
+                }
+                string root = TempRootFor(chosen);
+                bool existed = Directory.Exists(root);
+                Directory.CreateDirectory(root);
+                string test = Path.Combine(root, "write-test.tmp");
+                File.WriteAllText(test, "ShRePlay");
+                File.Delete(test);
+                if (!existed && !keep) try { Directory.Delete(root); } catch { }
+                return null;
+            }
+            catch (Exception ex) when (IsAccessDenied(ex))
+            {
+                Log.Info("temporary files folder " + chosen + ": " + ex.Message);
+                return L.F("temp.err.denied", chosen);
+            }
+            catch (Exception ex)
+            {
+                Log.Info("temporary files folder " + chosen + ": " + ex.Message);
+                return L.F("temp.err.write", chosen, Shorten(ex.Message));
+            }
+        }
+
+        /// <summary>The folder for this start (under lock): the chosen one if it works, else the default one and a toast.</summary>
+        string PickTempRoot(Settings c, int height)
+        {
+            string chosen = c.TempFolder ?? "";
+            if (chosen.Trim().Length == 0)
+            {
+                tempFallbackFor = null;
+                tempProblem = null;
+                return DefaultTempRoot;
+            }
+            // did not work this session: tried again on "Save" or the next start, not on every capture restart
+            if (tempFallbackFor != null && SamePath(chosen, tempFallbackFor)) return DefaultTempRoot;
+            string why = CheckTempFolder(chosen, TempBytesNeeded(c.IsHevc, height, c.BufferSeconds), true);
+            if (why == null)
+            {
+                tempFallbackFor = null;
+                tempProblem = null;
+                return TempRootFor(chosen);
+            }
+            UseDefaultTemp(chosen, why);
+            return DefaultTempRoot;
+        }
+
+        void UseDefaultTemp(string chosen, string why)
+        {
+            tempFallbackFor = chosen;
+            tempProblem = why;
+            Log.Info("temporary files folder " + chosen + " does not work, using " + DefaultTempRoot);
+            RaiseNotify(ToastKind.Error, L.T("temp.fallback"), why);
+        }
+
+        /// <summary>
+        /// Called (under lock, ffmpeg stopped) when capture exited or stalled. If the buffer is in a chosen folder and that
+        /// folder is the reason (drive removed, disk full, Windows does not let ShRePlay Capture write there), go on in the
+        /// default folder: a full restart, an active recording is saved with what it has. Returns true if it did that.
+        /// </summary>
+        bool TempFolderFailed()
+        {
+            string why = TempFolderProblem();
+            if (why == null) return false;
+            UseDefaultTemp(cfg.TempFolder, why);
+            stalledSessions = 0;
+            warnedDead = false;
+            healthError = false;
+            Start(cfg);                   // re-entrant: we hold the lock on this thread
+            return true;
+        }
+
+        /// <summary>Why the chosen folder the buffer is in stopped working, or null (also when the default folder is used).</summary>
+        string TempFolderProblem()
+        {
+            if (cfg == null || string.IsNullOrWhiteSpace(cfg.TempFolder) || SamePath(TempRoot, DefaultTempRoot)) return null;
+            string why = CheckTempFolder(cfg.TempFolder, MinFreeWhileRunning, true);
+            if (why != null) return why;
+            string[] lines;
+            lock (ffRecent) lines = ffRecent.ToArray();
+            return CaptureCannotWrite(lines) ? L.F("temp.err.capture", cfg.TempFolder) : null;
+        }
+
+        /// <summary>ffmpeg says it cannot write its pieces (disk full, access denied, drive gone).</summary>
+        internal static bool CaptureCannotWrite(IEnumerable<string> lines)
+        {
+            foreach (string l in lines)
+                if (l.Contains("Failed to open segment") || l.Contains("No space left on device") || l.Contains("Error writing trailer"))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Pieces can be left in the default folder, in the chosen one and in the one used until now (the folder was
+        /// changed, a drive came back after a crash). Recordings found there are saved, stray buffer pieces deleted,
+        /// folders that are not used any more removed when empty. Under lock.
+        /// </summary>
+        void TidyTempFolders(string oldRoot, Settings settings, string justClosed)
+        {
+            var roots = new List<string> { DefaultTempRoot, oldRoot };
+            if (!string.IsNullOrWhiteSpace(settings.TempFolder)) roots.Add(TempRootFor(settings.TempFolder));
+            string current = TempRoot;
+            var done = new List<string>();
+            foreach (string r in roots)
+            {
+                if (r == null || done.Any(d => SamePath(d, r))) continue;
+                done.Add(r);
+                try
+                {
+                    // clips cut short by a crash or exit (the default folder is cleaned when the app starts)
+                    if (!tidiedStaging && !SamePath(r, DefaultTempRoot)) DeleteFiles(Path.Combine(r, "saving"));
+                    string buf = Path.Combine(r, "buffer");
+                    if (!Directory.Exists(buf)) continue;
+                    foreach (string dir in Directory.GetDirectories(buf, "rec_*"))
+                        QueueFinalize(dir, settings, dir != justClosed);
+                    if (!SamePath(r, current))
+                    {
+                        DeleteFiles(buf);
+                        RemoveEmptyTempRoot(r);
+                    }
+                }
+                catch (Exception ex) { Log.Error("tidy temporary files in " + r, ex); }
+            }
+            tidiedStaging = true;
+        }
+
+        static void DeleteFiles(string folder)
+        {
+            if (!Directory.Exists(folder)) return;
+            foreach (string f in Directory.GetFiles(folder)) try { File.Delete(f); } catch { }
+        }
+
+        /// <summary>A chosen temporary files folder that is no longer used: remove ShRePlay's empty folders there.</summary>
+        static void RemoveEmptyTempRoot(string root)
+        {
+            if (SamePath(root, DefaultTempRoot)) return;
+            // only empty folders: Directory.Delete without "recursive" refuses anything else ("failed" stays if it has something)
+            foreach (string sub in new[] { "buffer", "saving", "failed" })
+                try { if (Directory.Exists(Path.Combine(root, sub))) Directory.Delete(Path.Combine(root, sub)); } catch { }
+            try { if (Directory.Exists(root)) Directory.Delete(root); } catch { }
+        }
+
+        /// <summary>A recording folder was saved or deleted: if it was in a folder that is not used any more, tidy that.</summary>
+        void LeftRecordingFolder(string dir)
+        {
+            try
+            {
+                string root = Path.GetDirectoryName(Path.GetDirectoryName(dir));
+                if (!SamePath(root, TempRoot)) RemoveEmptyTempRoot(root);
+            }
+            catch { }
+        }
+
         // ---------- buffer files ----------
 
         internal struct Segment
@@ -1198,7 +1470,8 @@ namespace ShRePlay
                     if (TryParseIndex(f, out idx)) list.Add(new Segment { Index = idx, Path = f });
                 }
             }
-            catch (DirectoryNotFoundException) { }
+            catch (IOException) { }                    // folder gone, or its drive removed / not ready
+            catch (UnauthorizedAccessException) { }
             list.Sort((a, b) => a.Index.CompareTo(b.Index));
             return list;
         }

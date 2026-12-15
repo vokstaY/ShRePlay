@@ -26,6 +26,7 @@ namespace ShRePlay
         public int Resolution = 1440;
         public string Codec = "h264";            // "h264" or "hevc"
         public string SaveFolder = "";           // empty = Videos library folder
+        public string TempFolder = "";           // buffer and clips being put together: empty = %LOCALAPPDATA%\ShRePlay, else <folder>\ShRePlay temp
         public bool AutoStart = true;
         public string Language = "";            // ru / en / es, empty = not chosen yet
         public bool Sound = false;               // short click when a clip is saved
@@ -105,6 +106,7 @@ namespace ShRePlay
                     case "resolution": if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out i)) Resolution = i; break;
                     case "codec": Codec = v.ToLowerInvariant(); break;
                     case "folder": SaveFolder = v; break;
+                    case "tempfolder": TempFolder = v; break;
                     case "autostart": AutoStart = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                     case "language": Language = v.ToLowerInvariant(); break;
                     case "sound": Sound = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
@@ -125,6 +127,7 @@ namespace ShRePlay
             FixKey(ref ShowMods, ref ShowKey, Native.MOD_ALT, 0x5A);
             if (MonitorDevice == null) MonitorDevice = "";
             if (SaveFolder == null) SaveFolder = "";
+            TempFolder = (TempFolder ?? "").Trim();
             if (!L.IsKnown(Language)) Language = "";
             if (Capture != "auto" && Capture != "wgc" && Capture != "dda") Capture = "auto";
         }
@@ -155,6 +158,7 @@ namespace ShRePlay
             sb.AppendLine("resolution=" + Resolution.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("codec=" + Codec);
             sb.AppendLine("folder=" + SaveFolder);
+            sb.AppendLine("tempfolder=" + TempFolder);
             sb.AppendLine("autostart=" + (AutoStart ? "1" : "0"));
             sb.AppendLine("language=" + Language);
             sb.AppendLine("sound=" + (Sound ? "1" : "0"));

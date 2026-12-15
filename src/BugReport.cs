@@ -83,6 +83,7 @@ namespace ShRePlay
                 // the device id is not shown: it identifies the device and says nothing useful
                 sb.AppendLine("Microphone: " + (s.Mic == "" ? "Windows default" : s.Mic == AudioPipeWriter.MicNone ? "none" : "a chosen one"));
                 sb.AppendLine("Folder: " + s.EffectiveSaveFolder + (string.IsNullOrWhiteSpace(s.SaveFolder) ? " (default)" : ""));
+                sb.AppendLine("Temporary files: " + Recorder.TempRootFor(s.TempFolder) + (string.IsNullOrWhiteSpace(s.TempFolder) ? " (default)" : ""));
                 sb.AppendLine("Autostart: " + OnOff(s.AutoStart) + ", sound: " + OnOff(s.Sound));
                 sb.AppendLine();
             }
@@ -98,6 +99,7 @@ namespace ShRePlay
                     sb.AppendLine("Recording (Alt+F9): " + (r.ManualRecording ? (r.ManualPaused ? "paused" : "on") + ", " + Recorder.FormatDuration((int)r.ManualElapsed.TotalSeconds) : "off"));
                     if (!string.IsNullOrEmpty(r.LastError)) sb.AppendLine("Error shown: " + r.LastError);
                     if (r.BlockedFolder != null) sb.AppendLine("Windows blocks the clips folder: " + r.BlockedFolder);
+                    if (r.TempFallbackFor != null) sb.AppendLine("Temporary files folder not working, using " + r.TempRoot + ": " + r.TempProblem);
                     if (borderDenied) sb.AppendLine("Capture border: Windows did not allow removing it");
                 });
                 sb.AppendLine();

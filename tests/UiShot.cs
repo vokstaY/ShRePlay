@@ -33,7 +33,14 @@ static class UiShot
             var rec = new Recorder("ffmpeg");
             if (args[1] == "blocked") typeof(Recorder).GetProperty("BlockedFolder").SetValue(rec, @"C:\Users\Mykola\Videos\ShRePlay");
             if (args[1] == "border") typeof(TrayApp).GetProperty("BorderDenied").SetValue(app, true);
-            if (args[1] != "settings" && args[1] != "blocked" && args[1] != "border" && !args[1].StartsWith("report"))
+            if (args[1] == "temp")
+            {
+                // temporary files on D:, which is not plugged in: notice + the chosen folder in the box
+                s.TempFolder = @"D:\Buffer";
+                SetF(rec, "tempFallbackFor", s.TempFolder);
+                SetF(rec, "tempProblem", L.F("temp.err.drive", "D:"));
+            }
+            if (args[1] != "settings" && args[1] != "blocked" && args[1] != "border" && args[1] != "temp" && !args[1].StartsWith("report"))
             {
                 SetF(rec, "recActive", true);
                 SetF(rec, "recStartedUtc", DateTime.UtcNow.AddSeconds(-83));
