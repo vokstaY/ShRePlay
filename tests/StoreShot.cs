@@ -10,11 +10,12 @@ using System.Windows.Forms;
 using ShRePlay;
 
 // Pictures of the ShRePlay window for the Microsoft Store page, in every language: the main page (ready, and while a
-// video is being recorded) and the settings page, taken from the screen exactly as Windows draws them. Windows only.
+// video is being recorded) and the settings page, exactly as Windows draws them (also while the PC is locked).
 //   build.cmd -Test StoreShot <out folder> [ru en ...]          (all 10 languages when none are given)
 // The window opens on top for about two seconds per picture (30 pictures: about a minute) and nothing is saved:
 // no settings, no log, no recording. The microphone shows as Windows names a headset microphone in that language.
-// SHREPLAY_TEST_SCALE=2 draws the page at 200 % on a 100 % screen (the title bar stays at 100 %).
+// SHREPLAY_TEST_SCALE=2 draws the page at 200 % on a 100 % screen, but the title bar and the drop-down arrows stay
+// at 100 % and a tall page gets a scroll bar: for crisp pictures set the screen itself to 200 % instead.
 static class StoreShot
 {
     const BindingFlags Inst = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -69,13 +70,15 @@ static class StoreShot
     {
         L.Set(lang);
         var app = (TrayApp)FormatterServices.GetUninitializedObject(typeof(TrayApp));
-        var s = new Settings { MonitorDevice = "", Resolution = 1440, Codec = "h264", BufferSeconds = 120, Language = lang };
+        // the main monitor at its own resolution (the hint then says "native, no scaling"), H.264, 2 min clips
+        MonitorInfo mon = Monitors.Pick(Monitors.Enumerate(), "");
+        int res = Array.IndexOf(Settings.ResolutionChoices, mon.Height) >= 0 ? mon.Height : 1080;
+        var s = new Settings { MonitorDevice = "", Resolution = res, Codec = "h264", BufferSeconds = 120, Language = lang };
         typeof(TrayApp).GetField("settings", Inst).SetValue(app, s);
         var rec = new Recorder("ffmpeg");
-        // what the status line describes: the main monitor, 1440p H.264
-        SetF(rec, "cfg", s);
-        SetF(rec, "mon", Monitors.Pick(Monitors.Enumerate(), ""));
-        SetF(rec, "outHeight", 1440);
+        SetF(rec, "cfg", s);        // what the status line describes
+        SetF(rec, "mon", mon);
+        SetF(rec, "outHeight", res);
         if (shot == "recording")
         {
             SetF(rec, "recActive", true);
@@ -126,29 +129,40 @@ static class StoreShot
         return error;
     }
 
-    /// <summary>The window as it is on the screen: its visible frame (no invisible resize border), rounded corners included.</summary>
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    const uint PW_RENDERFULLCONTENT = 2;
+
+    /// <summary>
+    /// The window as Windows draws it, title bar included, cut to its visible frame (no invisible resize border).
+    /// PrintWindow rather than a copy of the screen: a locked PC shows the lock screen, not the window.
+    /// </summary>
     static void Capture(Form f, string path)
     {
         if (OnMono)
         {
-            // mono draws no child controls into DrawToBitmap: take the X screen (ImageMagick), as UiShot's notes say
+            // mono draws no child controls into DrawToBitmap: take the X screen (ImageMagick)
             Rectangle b = f.Bounds;
             var p = System.Diagnostics.Process.Start("import", string.Format("-window root -crop {0}x{1}+{2}+{3} \"{4}\"",
                                                                              b.Width, b.Height, b.X, b.Y, path));
             p.WaitForExit();
             return;
         }
-        RECT r;
-        if (DwmGetWindowAttribute(f.Handle, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0)
+        RECT w, v;
+        GetWindowRect(f.Handle, out w);
+        if (DwmGetWindowAttribute(f.Handle, DWMWA_EXTENDED_FRAME_BOUNDS, out v, Marshal.SizeOf(typeof(RECT))) != 0) v = w;
+        using (var all = new Bitmap(w.Right - w.Left, w.Bottom - w.Top, PixelFormat.Format32bppArgb))
         {
-            Rectangle b = f.Bounds;
-            r = new RECT { Left = b.Left, Top = b.Top, Right = b.Right, Bottom = b.Bottom };
-        }
-        using (var bmp = new Bitmap(r.Right - r.Left, r.Bottom - r.Top, PixelFormat.Format24bppRgb))
-        {
-            using (Graphics g = Graphics.FromImage(bmp))
-                g.CopyFromScreen(r.Left, r.Top, 0, 0, bmp.Size);
-            bmp.Save(path, ImageFormat.Png);
+            using (Graphics g = Graphics.FromImage(all))
+            {
+                IntPtr hdc = g.GetHdc();
+                bool ok = PrintWindow(f.Handle, hdc, PW_RENDERFULLCONTENT);
+                g.ReleaseHdc(hdc);
+                if (!ok) throw new InvalidOperationException("PrintWindow failed");
+            }
+            var frame = new Rectangle(v.Left - w.Left, v.Top - w.Top, v.Right - v.Left, v.Bottom - v.Top);
+            using (Bitmap cut = all.Clone(frame, PixelFormat.Format24bppRgb))
+                cut.Save(path, ImageFormat.Png);
         }
     }
 }
