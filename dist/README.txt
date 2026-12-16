@@ -9,7 +9,8 @@ ENGLISH
   ShRePlay window) is also the NVIDIA overlay key: turn the overlay off or pick another key.
 - Alt+F9 starts/stops a regular recording (recovered automatically if the PC crashes).
   Alt+P pauses/resumes it; resuming also keeps about 2 seconds before the press.
-- The same actions are buttons in the settings window. Backspace in a hotkey box removes that hotkey.
+- The same actions are buttons in the ShRePlay window; the gear at the top right opens the settings.
+  Backspace in a hotkey box removes that hotkey.
 - Sound: system audio plus your microphone (Windows default, another one, or none) in one track.
 - Alt+F10 saves the last N minutes. The next clip starts where the previous one ended,
   so pressing twice never saves the same footage twice.
@@ -19,7 +20,7 @@ ENGLISH
 - Needs an NVIDIA GeForce GTX 16 / RTX 20 series or newer with driver 610+ (NVENC).
   GTX 10 series and older, AMD and Intel are not supported. In exclusive fullscreen no window can appear over the game, so the
   "Clip saved" notice is hidden there: use borderless mode or turn on the save sound in settings.
-- Problems? Click the bug button in the settings window (or tray menu -> Report a problem). ShRePlay shows the whole
+- Problems? Click the bug button in the ShRePlay window (or tray menu -> Report a problem). ShRePlay shows the whole
   report (user name, computer name and microphone names removed) and opens an e-mail to shreplay.support@gmail.com:
   you check it and send it yourself. The app itself never goes online.
 
@@ -31,7 +32,8 @@ ENGLISH
   окно ShRePlay) — это ещё и клавиша оверлея NVIDIA: выключи оверлей или выбери другую.
 - Alt+F9 — начать/остановить обычную запись (если ПК упадёт, она восстановится при запуске).
   Alt+P — пауза/продолжить; при продолжении сохраняются и ~2 секунды до нажатия.
-- Всё это есть и кнопками в окне настроек. Backspace в поле сочетания — убрать сочетание.
+- Всё это есть и кнопками в окне ShRePlay; шестерёнка справа вверху открывает настройки.
+  Backspace в поле сочетания — убрать сочетание.
 - Звук: звук системы и микрофон (по умолчанию в Windows, другой или без него) в одной дорожке.
 - Alt+F10 сохраняет последние N минут. Следующий клип начинается там, где закончился
   предыдущий, — два нажатия подряд не сохраняют одно и то же дважды.
@@ -41,7 +43,7 @@ ENGLISH
 - Нужна NVIDIA GeForce GTX 16-й / RTX 20-й серии или новее, драйвер 610+ (NVENC).
   GTX 10-й серии и старше, AMD и Intel не поддерживаются. Поверх игры в эксклюзивном полноэкранном режиме не может
   появиться ни одно окно, поэтому плашку там не видно: играй в «окне без рамки» или включи звук сохранения в настройках.
-- Проблемы? Кнопка с жуком в окне настроек (или меню в трее -> «Сообщить об ошибке»). ShRePlay покажет весь отчёт
+- Проблемы? Кнопка с жуком в окне ShRePlay (или меню в трее -> «Сообщить об ошибке»). ShRePlay покажет весь отчёт
   (имя пользователя, имя компьютера и названия микрофонов убраны) и откроет письмо на shreplay.support@gmail.com:
   проверяешь и отправляешь сам. Само приложение в интернет не выходит.
 
@@ -53,7 +55,8 @@ ESPAÑOL
   ventana de ShRePlay) es también la tecla de la superposición de NVIDIA: desactívala o elige otra.
 - Alt+F9 inicia/detiene una grabación normal (se recupera si el PC se bloquea).
   Alt+P la pausa/reanuda; al reanudar también se guardan unos 2 segundos anteriores.
-- Las mismas acciones están como botones en los ajustes. Retroceso en un campo quita esa combinación.
+- Las mismas acciones están como botones en la ventana de ShRePlay; el engranaje arriba a la derecha abre los ajustes.
+  Retroceso en un campo quita esa combinación.
 - Sonido: audio del sistema y tu micrófono (el predeterminado, otro o ninguno) en una pista.
 - Alt+F10 guarda los últimos N minutos. El siguiente clip empieza donde terminó el
   anterior, así que dos pulsaciones nunca guardan lo mismo dos veces.
@@ -63,7 +66,7 @@ ESPAÑOL
 - Necesita una NVIDIA GeForce GTX serie 16 / RTX serie 20 o posterior con controlador 610+ (NVENC).
   La serie GTX 10 y anteriores, AMD e Intel no son compatibles. En pantalla completa exclusiva ninguna ventana puede verse sobre el
   juego: usa ventana sin bordes o activa el sonido de guardado en los ajustes.
-- ¿Problemas? Pulsa el botón del insecto en los ajustes (o menú de la bandeja -> Informar de un problema). ShRePlay
+- ¿Problemas? Pulsa el botón del insecto en la ventana de ShRePlay (o menú de la bandeja -> Informar de un problema). ShRePlay
   muestra todo el informe (sin tu nombre de usuario, el nombre del equipo ni los micrófonos) y abre un correo a
   shreplay.support@gmail.com: lo revisas y lo envías tú. La app nunca se conecta a internet.
 
