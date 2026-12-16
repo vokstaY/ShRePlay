@@ -22,6 +22,9 @@ namespace ShRePlay
 
     internal sealed class SettingsForm : Form, IMessageFilter
     {
+        // column widths at 100 % (scaled with the screen): labels | boxes and hints
+        const int LabelW = 170, FieldW = 520, FullW = LabelW + FieldW;
+
         readonly TrayApp app;
         readonly LengthSlider length = new LengthSlider();
         readonly Label lengthValue = MakeLabel("", false);
@@ -96,7 +99,7 @@ namespace ShRePlay
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96f, 96f);
-            Padding = new Padding(20, 12, 6, 16);
+            Padding = new Padding(20, 10, 6, 14);
 
             // top: [← back] title [⚙ settings]; stays put while the page below scrolls
             top = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0), Padding = new Padding(0, 0, 0, 4) };
@@ -120,19 +123,19 @@ namespace ShRePlay
             mainPage = NewPage();
             settingsPage = NewPage();
             footer = new ScalingTable { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Bottom, Margin = new Padding(0) };
-            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
-            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LabelW));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, FieldW));
             scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0), Padding = new Padding(0, 0, 14, 0) };
 
             // ---------- main page ----------
-            subtitle.MaximumSize = new Size(550, 0);
+            subtitle.MaximumSize = new Size(FullW, 0);
             AddFull(mainPage, subtitle, new Padding(2, 0, 0, 12));
-            status.MaximumSize = new Size(550, 0);
+            status.MaximumSize = new Size(FullW, 0);
             AddFull(mainPage, status, new Padding(0, 0, 0, 8));
 
             // big buttons: they act right away, like the hotkeys (no need to press "Save").
             // Right half: Record, or Pause/Resume + Stop while a recording is on (the clip button never moves).
-            var buttons = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Size = new Size(550, 76), Margin = new Padding(0) };
+            var buttons = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Size = new Size(FullW, 76), Margin = new Padding(0) };
             buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             buttons.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -164,17 +167,17 @@ namespace ShRePlay
             AddFull(mainPage, openClips, openClips.Margin);
 
             // what gets recorded: may change between sessions (another monitor, a headset), so it stays on the main page
-            monitor.Width = 380;
+            monitor.Width = FieldW;
             monitor.SelectedIndexChanged += (s, e) => UpdateHints();
             AddRow(mainPage, monitorLabel, monitor);
-            mic.Width = 380;
+            mic.Width = FieldW;
             mic.SelectedIndexChanged += (s, e) => UpdateHints();
             AddRow(mainPage, micLabel, mic);
             AddRow(mainPage, null, micHint);
 
             // ---------- settings page: set once ----------
             // clip length: slider + value
-            length.Width = 250;
+            length.Width = FieldW - 130;    // room for "2 min 30 sec" next to it
             length.BackColor = Theme.Back;
             length.Font = Font;
             length.Margin = new Padding(0, 4, 0, 0);
@@ -192,15 +195,27 @@ namespace ShRePlay
                 hb.BackColor = Theme.Input;
                 hb.ForeColor = Theme.Text;
                 hb.BorderStyle = BorderStyle.FixedSingle;
-                hb.Width = 150;
+                hb.Width = 130;
                 hb.Margin = new Padding(0, 4, 0, 2);
                 hb.Enter += (s, e) => app.SuspendHotkey();
                 hb.Leave += (s, e) => app.ResumeHotkey();
             }
-            AddRow(settingsPage, hotkeyLabel, hotkey);
-            AddRow(settingsPage, recordLabel, recordHotkey);
-            AddRow(settingsPage, pauseLabel, pauseHotkey);
-            AddRow(settingsPage, showLabel, showHotkey);
+            // four hotkeys in two rows of two: two rows less, so the page fits a 150 % laptop screen without scrolling
+            var keys = new ScalingTable { ColumnCount = 4, RowCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0) };
+            keys.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LabelW));
+            for (int c = 0; c < 3; c++) keys.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            keys.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            keys.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            Label[] keyLabels = { hotkeyLabel, recordLabel, pauseLabel, showLabel };
+            HotkeyBox[] keyBoxes = { hotkey, recordHotkey, pauseHotkey, showHotkey };
+            for (int k = 0; k < 4; k++)
+            {
+                int col = (k % 2) * 2, row = k / 2;
+                keyLabels[k].Margin = new Padding(col == 0 ? 0 : 20, 8, 10, 0);
+                keys.Controls.Add(keyLabels[k], col, row);
+                keys.Controls.Add(keyBoxes[k], col + 1, row);
+            }
+            AddFull(settingsPage, keys, new Padding(0));
             AddRow(settingsPage, null, hotkeyHint);
 
             foreach (int r in Settings.ResolutionChoices) resolution.Items.Add(r + "p");
@@ -216,7 +231,7 @@ namespace ShRePlay
             AddRow(settingsPage, null, sizeHint);
 
             AddRow(settingsPage, folderLabel, folder);
-            var folderButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 6), WrapContents = false };
+            var folderButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4), WrapContents = false };
             change.Click += (s, e) => ChooseFolder();
             open.Click += (s, e) => OpenFolder(folder.Text);
             reset.Click += (s, e) => { chosenFolder = ""; ShowFolder(); };
@@ -231,10 +246,10 @@ namespace ShRePlay
                 box.BackColor = Theme.Input;
                 box.ForeColor = Theme.Text;
                 box.BorderStyle = BorderStyle.FixedSingle;
-                box.Width = 380;
+                box.Width = FieldW;
             }
             AddRow(settingsPage, tempLabel, tempFolder);
-            var tempButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 6), WrapContents = false };
+            var tempButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4), WrapContents = false };
             tempChange.Click += (s, e) => ChooseTempFolder();
             tempOpen.Click += (s, e) => OpenFolder(tempFolder.Text);
             tempReset.Click += (s, e) => { chosenTemp = ""; tempError = null; ShowTempFolder(); UpdateHints(); };
@@ -244,10 +259,10 @@ namespace ShRePlay
 
             sound.ForeColor = Theme.Text;
             sound.AutoSize = true;
-            sound.Margin = new Padding(0, 10, 0, 0);
+            sound.Margin = new Padding(0, 6, 0, 0);
             AddRow(settingsPage, null, sound);
             soundHint.Margin = new Padding(18, 0, 0, 2);
-            soundHint.MaximumSize = new Size(362, 0);
+            soundHint.MaximumSize = new Size(FieldW - 18, 0);
             AddRow(settingsPage, null, soundHint);
             autostart.ForeColor = Theme.Text;
             autostart.AutoSize = true;
@@ -267,13 +282,13 @@ namespace ShRePlay
 
             // ---------- bottom, the same on both pages ----------
             var line = new Panel { Height = 1, BackColor = Color.FromArgb(60, 60, 68), Dock = DockStyle.Fill };
-            AddFull(footer, line, new Padding(0, 10, 0, 10));
+            AddFull(footer, line, new Padding(0, 6, 0, 6));
             error.ForeColor = Theme.Error;
-            error.MaximumSize = new Size(550, 0);
+            error.MaximumSize = new Size(FullW, 0);
             AddFull(footer, error, new Padding(0, 0, 0, 6));
             // a problem Windows causes and the user can fix: blocked save folder, capture border not allowed
             notice.ForeColor = Theme.PauseYellow;
-            notice.MaximumSize = new Size(550, 0);
+            notice.MaximumSize = new Size(FullW, 0);
             AddFull(footer, notice, new Padding(0, 2, 0, 6));
             noticeButton.Click += (s, e) =>
             {
@@ -320,7 +335,7 @@ namespace ShRePlay
             save.Margin = new Padding(0);
             actions.Controls.AddRange(new Control[] { save, close, logs, report, about });
             bottom.Controls.Add(actions, 1, 0);
-            AddFull(footer, bottom, new Padding(0, 8, 0, 0));
+            AddFull(footer, bottom, new Padding(0, 4, 0, 0));
 
             scroller.Controls.Add(mainPage);
             scroller.Controls.Add(settingsPage);
@@ -341,8 +356,8 @@ namespace ShRePlay
         TableLayoutPanel NewPage()
         {
             var page = new ScalingTable { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(0, 0), Margin = new Padding(0) };
-            page.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
-            page.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
+            page.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LabelW));
+            page.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, FieldW));
             return page;
         }
 
@@ -410,7 +425,7 @@ namespace ShRePlay
             int nav = (int)Math.Round(20 * k);
             gear.Image = NavIcons.Gear(nav, Theme.Text);
             back.Image = NavIcons.Back(nav, Theme.Text);
-            gear.Size = back.Size = new Size((int)Math.Round(36 * k), (int)Math.Round(36 * k));
+            gear.Size = back.Size = new Size((int)Math.Round(34 * k), (int)Math.Round(34 * k));
             if (oldGear != null) oldGear.Dispose();
             if (oldBack != null) oldBack.Dispose();
         }
@@ -458,6 +473,7 @@ namespace ShRePlay
             Application.AddMessageFilter(this);
             // nothing focused at first: otherwise the big clip button would be, and Enter or Space would save a clip
             ActiveControl = null;
+            FitToScreen(false);     // once more with everything really laid out
         }
 
         /// <summary>
@@ -471,6 +487,8 @@ namespace ShRePlay
             Rectangle area = Screen.FromControl(this).WorkingArea;
             Size mainSize = mainPage.GetPreferredSize(Size.Empty), moreSize = settingsPage.GetPreferredSize(Size.Empty);
             int contentW = Math.Max(mainSize.Width, moreSize.Width);
+            // the frame as it really is: after the scaling changes, Windows draws a taller title bar than WinForms
+            // reckons with when it sets ClientSize, and the page ended up 14 px short, with both scroll bars
             int chromeW = Width - ClientSize.Width, chromeH = Height - ClientSize.Height;
             int w = contentW + Padding.Horizontal + scroller.Padding.Horizontal;
             int fixedH = top.GetPreferredSize(new Size(w - Padding.Horizontal, 0)).Height
@@ -478,12 +496,27 @@ namespace ShRePlay
             int maxH = area.Height - chromeH - 8;
             int tallest = Math.Min(maxH, fixedH + Math.Max(mainSize.Height, moreSize.Height));
             int h = Math.Min(maxH, fixedH + (onSettings ? moreSize.Height : mainSize.Height));
-            if (fixedH + Math.Max(mainSize.Height, moreSize.Height) > maxH)
-                w += SystemInformation.VerticalScrollBarWidth;   // room for the scroll bar, so no sideways one appears
+            bool scrolls = fixedH + Math.Max(mainSize.Height, moreSize.Height) > maxH;
+            if (scrolls) w += SystemInformation.VerticalScrollBarWidth;   // room for the scroll bar, so no sideways one appears
             w = Math.Min(w, area.Width - chromeW);
-            ClientSize = new Size(w, h);
+            Size = new Size(w + chromeW, h + chromeH);
+
+            // check against the real layout: whatever the sums above missed by a few pixels makes the window bigger,
+            // so a page that fits on the screen never gets scroll bars
+            PerformLayout();
+            Control page = onSettings ? settingsPage : mainPage;
+            int missH = page.Height + scroller.Padding.Vertical - scroller.Height;
+            int missW = page.Width + scroller.Padding.Horizontal + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0) - scroller.Width;
+            int addH = missH > 0 ? Math.Min(missH, Math.Max(0, maxH - ClientSize.Height)) : 0;
+            int addW = missW > 0 ? Math.Min(missW, Math.Max(0, area.Width - Width)) : 0;
+            if (addH > 0 || addW > 0) Size = new Size(Width + addW, Height + addH);
+
             if (center) Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + Math.Max(0, (area.Height - tallest - chromeH) / 2));
-            else if (Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
+            else
+            {
+                if (Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
+                if (Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
+            }
         }
 
         /// <summary>
@@ -868,7 +901,7 @@ namespace ShRePlay
                 Padding = Padding.Empty,
                 ImageAlign = ContentAlignment.MiddleCenter,
                 Cursor = Cursors.Hand,
-                Size = new Size(36, 36),
+                Size = new Size(34, 34),
             };
             b.FlatAppearance.BorderSize = 0;
             b.FlatAppearance.MouseOverBackColor = Theme.Input;
@@ -896,8 +929,9 @@ namespace ShRePlay
                 Text = text,
                 AutoSize = true,
                 ForeColor = muted ? Theme.Muted : Theme.Text,
-                Margin = new Padding(0, muted ? 0 : 8, 0, muted ? 6 : 0),
-                MaximumSize = muted ? new Size(380, 0) : Size.Empty,
+                Margin = new Padding(0, muted ? 0 : 8, 0, muted ? 4 : 0),
+                MaximumSize = muted ? new Size(FieldW, 0) : Size.Empty,
+                Font = muted ? new Font("Segoe UI", 9f) : null,     // hints a little smaller than the settings they explain
             };
         }
 

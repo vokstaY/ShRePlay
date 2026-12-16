@@ -30,7 +30,7 @@ namespace ShRePlay
                 { "hotkey.show", "Ouvrir cette fenêtre" },
                 { "hotkey.none", "Aucun" },
                 { "hotkey.same", "{0} est attribué à deux actions : chacune a besoin du sien." },
-                { "hotkey.hint", "Cliquez sur un champ, puis appuyez sur la combinaison de touches. Retour arrière l'efface." },
+                { "hotkey.hint", "Cliquez sur un champ, puis appuyez sur les touches. Retour arrière efface." },
                 { "btn.pause", "Pause" },
                 { "btn.resume", "Reprendre" },
                 { "btn.stop", "Arrêter" },
