@@ -98,7 +98,12 @@ namespace ShRePlay
             Font = new Font("Segoe UI", BaseFontSize);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            // Placed on the screen with the mouse pointer (as CenterScreen would) before the window exists, so Windows
+            // makes it there with that screen's scaling. With CenterScreen it was made on the main screen and only then
+            // moved: on the author's 100 % monitor it kept the 150 % of the main one. OnLoad centres it properly.
+            StartPosition = FormStartPosition.Manual;
+            Rectangle startArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Location = new Point(startArea.Left + Math.Max(0, (startArea.Width - Width) / 2), startArea.Top + Math.Max(0, (startArea.Height - Height) / 2));
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96f, 96f);
             systemDpi = (int)Math.Round(CurrentAutoScaleDimensions.Height);   // what WinForms scales the window for
@@ -455,7 +460,7 @@ namespace ShRePlay
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            MatchWindowDpi(true);
+            MatchWindowDpi(false);
             UpdateBugIcon();
             FitToScreen(true);
         }
@@ -468,47 +473,68 @@ namespace ShRePlay
         /// what they should be for this screen, because on a move between monitors WinForms rescales the layout but
         /// not the fonts (seen on the author's PC); scaling both again made the layout shrink twice.
         /// </summary>
-        void MatchWindowDpi(bool firstTime)
+        /// <returns>true if anything was changed</returns>
+        bool MatchWindowDpi(bool moved)
         {
             try
             {
                 // after any change (and after every move: WinForms may have changed things itself) let the buttons
                 // that size themselves measure their text again
-                if (MatchWindowDpiCore(firstTime) || !firstTime) ShrinkAutoSized();
+                bool changed = MatchWindowDpiCore();
+                if (changed || moved) ShrinkAutoSized();
+                return changed;
             }
             catch (Exception ex) { Log.Error("window scaling", ex); }      // never lose the window over this
+            return false;
         }
 
         /// <summary>Controls with a font of their own (not the window's) and its size at 100 %.</summary>
         Dictionary<Control, float> designFonts;
+        /// <summary>Margins, paddings and wrap widths at 100 %, so scaling back and forth does not drift.</summary>
+        Dictionary<Control, Padding[]> designSpacing;
+        Dictionary<Control, Size> designMaxSize;
+        Padding designPadding;
 
-        bool MatchWindowDpiCore(bool firstTime)
+        /// <summary>How far the layout is scaled now, read from the label column (170 at 100 %).</summary>
+        float LayoutScale() { return mainPage.ColumnStyles[0].Width / LabelW; }
+
+        bool MatchWindowDpiCore()
         {
             if (systemDpi <= 0) return false;
             int dpi = (int)Math.Round(96 * Ui.Scale(this));
             var all = AllControls();
             if (designFonts == null)
             {
-                // first call (OnLoad): nothing has touched the fonts yet, they are the sizes set in the constructor
+                // first call (OnLoad): fonts are still the sizes set in the constructor; the layout may already be
+                // scaled by WinForms (for the system DPI), so spacing is taken back to 100 % by what the column says
+                float k0 = LayoutScale();
                 designFonts = new Dictionary<Control, float>();
+                designSpacing = new Dictionary<Control, Padding[]>();
+                designMaxSize = new Dictionary<Control, Size>();
                 foreach (Control c in all)
+                {
                     if (!ReferenceEquals(c.Font, c.Parent.Font)) designFonts[c] = c.Font.Size;
+                    designSpacing[c] = new[] { ScalePadding(c.Margin, 1f / k0), ScalePadding(c.Padding, 1f / k0) };
+                    if (c.MaximumSize != Size.Empty) designMaxSize[c] = ScaleSize(c.MaximumSize, 1f / k0);
+                }
+                designPadding = ScalePadding(Padding, 1f / k0);
             }
 
             // fonts are in points, and WinForms draws points at the system DPI
             float fontWant = dpi / (float)systemDpi;
             float fontHave = Font.Size / BaseFontSize;
-            // layout is in pixels: at first WinForms scales it for the system DPI (maybe still to come, so only the
-            // difference is added); later the label column tells how far it is scaled now
-            float layoutFactor = firstTime ? fontWant : dpi / 96f / (mainPage.ColumnStyles[0].Width / LabelW);
+            // layout is in pixels. WinForms does not scale it reliably: at a system DPI of 144 it stayed at 100 %
+            // (author's PC), on a move it was scaled twice. So it is measured, every time.
+            float layoutWant = dpi / 96f, layoutHave = LayoutScale();
+            float layoutFactor = layoutWant / layoutHave;
             bool layout = Math.Abs(layoutFactor - 1f) >= 0.03f;
             bool fonts = Math.Abs(fontWant / fontHave - 1f) >= 0.03f;
             foreach (var kv in designFonts)
                 if (Math.Abs(kv.Key.Font.Size / (kv.Value * fontWant) - 1f) >= 0.03f) fonts = true;
             if (!layout && !fonts) return false;
             Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "window scaling: system dpi {0}, screen dpi {1}, fonts at {2:0.00} want {3:0.00}, layout by {4:0.00}",
-                systemDpi, dpi, fontHave, fontWant, layout ? layoutFactor : 1f));
+                "window scaling: system dpi {0}, screen dpi {1} (WinForms says {2}), fonts at {3:0.00} want {4:0.00}, layout at {5:0.00} want {6:0.00}",
+                systemDpi, dpi, DeviceDpiSafe(), fontHave, fontWant, layoutHave, layoutWant));
 
             SuspendLayout();
             try
@@ -519,11 +545,41 @@ namespace ShRePlay
                     foreach (var kv in designFonts)
                         kv.Key.Font = new Font(kv.Key.Font.FontFamily, kv.Value * fontWant, kv.Key.Font.Style);
                 }
-                if (layout) ScaleLayout(layoutFactor, all);
+                if (layout)
+                {
+                    Scale(new SizeF(layoutFactor, layoutFactor));      // sizes and fixed columns (ScalingTable)
+                    // margins, paddings and wrap widths straight from their 100 % values: .NET's Scale() does them
+                    // too but rounds a little each time, mono's does not do them at all
+                    foreach (Control c in all)
+                    {
+                        Padding[] sp;
+                        if (designSpacing.TryGetValue(c, out sp))
+                        {
+                            c.Margin = ScalePadding(sp[0], layoutWant);
+                            c.Padding = ScalePadding(sp[1], layoutWant);
+                        }
+                        Size max;
+                        if (designMaxSize.TryGetValue(c, out max)) c.MaximumSize = ScaleSize(max, layoutWant);
+                    }
+                    Padding = ScalePadding(designPadding, layoutWant);
+                }
             }
             finally { ResumeLayout(true); }
             return true;
         }
+
+        static Size ScaleSize(Size s, float f)
+        {
+            return new Size((int)Math.Round(s.Width * f), (int)Math.Round(s.Height * f));
+        }
+
+        int DeviceDpiSafe()
+        {
+            try { return DeviceDpiOf(this); } catch (MissingMethodException) { return 0; }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int DeviceDpiOf(Control c) { return c.DeviceDpi; }
 
         /// <summary>
         /// Buttons and button rows that size themselves only ever grow (AutoSizeMode.GrowOnly). When WinForms shrinks
@@ -532,7 +588,7 @@ namespace ShRePlay
         /// </summary>
         void ShrinkAutoSized()
         {
-            float k = mainPage.ColumnStyles[0].Width / LabelW;     // how far the layout is scaled now
+            float k = LayoutScale();
             var all = AllControls();
             SuspendLayout();
             try
@@ -562,38 +618,10 @@ namespace ShRePlay
             return all;
         }
 
-        /// <summary>
-        /// Sizes, fixed columns (ScalingTable), margins, paddings and wrap widths by <paramref name="factor"/>.
-        /// .NET's Scale() does margins and the rest itself, mono's does not: whatever Scale() left as it was is done here.
-        /// </summary>
-        void ScaleLayout(float factor, List<Control> all)
-        {
-            var margins = new Padding[all.Count];
-            var paddings = new Padding[all.Count];
-            var maxSizes = new Size[all.Count];
-            for (int i = 0; i < all.Count; i++)
-            {
-                margins[i] = all[i].Margin;
-                paddings[i] = all[i].Padding;
-                maxSizes[i] = all[i].MaximumSize;
-            }
-            Padding formPadding = Padding;
-            Scale(new SizeF(factor, factor));
-            for (int i = 0; i < all.Count; i++)
-            {
-                Control c = all[i];
-                if (c.Margin == margins[i] && margins[i] != Padding.Empty) c.Margin = ScalePadding(margins[i], factor);
-                if (c.Padding == paddings[i] && paddings[i] != Padding.Empty) c.Padding = ScalePadding(paddings[i], factor);
-                if (c.MaximumSize == maxSizes[i] && maxSizes[i] != Size.Empty)
-                    c.MaximumSize = new Size((int)Math.Round(maxSizes[i].Width * factor), (int)Math.Round(maxSizes[i].Height * factor));
-            }
-            if (Padding == formPadding) Padding = ScalePadding(formPadding, factor);
-        }
-
         /// <summary>The window got onto a screen with other scaling (WM_DPICHANGED), after WinForms did its part.</summary>
         void ScreenDpiChanged()
         {
-            MatchWindowDpi(false);
+            MatchWindowDpi(true);
             UpdateBugIcon();
             FitToScreen(false);
         }
@@ -634,6 +662,8 @@ namespace ShRePlay
             Application.AddMessageFilter(this);
             // nothing focused at first: otherwise the big clip button would be, and Enter or Space would save a clip
             ActiveControl = null;
+            // in case WinForms still scaled something between OnLoad and now (it should not, but it is measured anyway)
+            if (MatchWindowDpi(false)) UpdateBugIcon();
             FitToScreen(false);     // once more with everything really laid out
             QueueFit();             // and after anything still waiting in the queue (late scaling)
         }
@@ -719,10 +749,11 @@ namespace ShRePlay
                     if (Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
                 }
 
-                // one line in app.log when the numbers change: the window is only ever seen on the user's screens
+                // one line in app.log when the numbers change: the window is only ever seen on the user's screens.
+                // dpi = what Windows gives the window / what WinForms thinks / what GDI draws fonts with (system DPI)
                 int gdiDpi = 0;
                 try { using (Graphics g = CreateGraphics()) gdiDpi = (int)g.DpiY; } catch { }
-                string fit = string.Format("window fit: page={0} dpi={1}/" + gdiDpi + " font={2} main={3} settings={4} top={5} footer={6} chrome={7}x{8} " +
+                string fit = string.Format("window fit: page={0} dpi={1}/" + DeviceDpiSafe() + "/" + gdiDpi + " font={2} main={3} settings={4} top={5} footer={6} chrome={7}x{8} " +
                                            "bar={9} client={10} scroller={11} pageNow={12} bars={13}/{14} area={15}",
                     onSettings ? "settings" : "main", (int)Math.Round(96 * Ui.Scale(this)), Font.Height, Sz(mainSize), Sz(moreSize), topH, footerH,
                     chromeW, chromeH, bar, Sz(ClientSize), Sz(scroller.Size), Sz(page.Size),

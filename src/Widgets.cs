@@ -17,6 +17,8 @@ namespace ShRePlay
         public static float Scale(Control c)
         {
             if (TestScale > 0) return TestScale;
+            int real = WindowDpi(c);
+            if (real > 0) return real / 96f;
             try { return DeviceDpi(c) / 96f; }
             catch (MissingMethodException)
             {
@@ -26,6 +28,21 @@ namespace ShRePlay
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static int DeviceDpi(Control c) { return c.DeviceDpi; }
+
+        static bool noWindowDpi;
+
+        /// <summary>
+        /// The DPI Windows gives the window right now (Windows 10 1607+), 0 if unknown. WinForms' DeviceDpi can lag:
+        /// a window made on one monitor and placed on another before it was shown kept the first one's DPI.
+        /// </summary>
+        public static int WindowDpi(Control c)
+        {
+            if (noWindowDpi || !c.IsHandleCreated) return 0;
+            try { return (int)Native.GetDpiForWindow(c.Handle); }
+            catch (EntryPointNotFoundException) { noWindowDpi = true; }     // older Windows, mono
+            catch (DllNotFoundException) { noWindowDpi = true; }
+            return 0;
+        }
     }
 
     /// <summary>

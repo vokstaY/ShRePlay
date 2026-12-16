@@ -7,6 +7,7 @@ using ShRePlay;
 
 static class UiShot
 {
+    static Padding ScalePad(Padding p, float k) { return new Padding((int)Math.Round(p.Left * k), (int)Math.Round(p.Top * k), (int)Math.Round(p.Right * k), (int)Math.Round(p.Bottom * k)); }
     static void SetF(object o, string n, object v) { o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(o, v); }
 
     [STAThread]
@@ -65,9 +66,9 @@ static class UiShot
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(10, 10);
         f.Shown += (o, e) => f.Location = new Point(10, 10);    // forms that centre themselves in OnLoad (About)
-        // SHREPLAY_TEST_MOVE=1.0:layout — 2.5 s after opening, act as if the window was dragged to a screen with that
-        // scaling: WinForms' own part ("none", "layout" = sizes only, as seen on Windows, "both" = sizes and fonts),
-        // then what the window does on WM_DPICHANGED
+        // SHREPLAY_TEST_MOVE=1.0:double — 2.5 s after opening, act as if the window was dragged to a screen with that
+        // scaling: WinForms' own part ("none", "layout" = sizes only, "both" = sizes and fonts, "double" = fonts and
+        // sizes twice, as app.log showed on the author's PC), then what the window does on WM_DPICHANGED
         string move = Environment.GetEnvironmentVariable("SHREPLAY_TEST_MOVE");
         if (!string.IsNullOrEmpty(move) && f is SettingsForm)
         {
@@ -85,10 +86,22 @@ static class UiShot
                 {
                     var own = new System.Collections.Generic.List<Control>(
                         ((System.Collections.Generic.Dictionary<Control, float>)sf.GetField("designFonts", flags).GetValue(f)).Keys);
+                    var all = (System.Collections.Generic.List<Control>)sf.GetMethod("AllControls", flags).Invoke(f, null);
                     f.SuspendLayout();
                     f.Size = new Size((int)(f.Width * k), (int)(f.Height * k));      // the rectangle Windows suggests
-                    sf.GetMethod("ScaleLayout", flags).Invoke(f, new object[] { k, sf.GetMethod("AllControls", flags).Invoke(f, null) });
-                    if (parts[1] == "both")
+                    // like .NET's Scale(): sizes, columns, margins, paddings, wrap widths ("double": twice, as seen on Windows)
+                    for (int n = parts[1] == "double" ? 2 : 1; n > 0; n--)
+                    {
+                        f.Scale(new SizeF(k, k));
+                        foreach (Control c in all)
+                        {
+                            c.Margin = ScalePad(c.Margin, k);
+                            c.Padding = ScalePad(c.Padding, k);
+                            if (c.MaximumSize != Size.Empty) c.MaximumSize = new Size((int)Math.Round(c.MaximumSize.Width * k), (int)Math.Round(c.MaximumSize.Height * k));
+                        }
+                        f.Padding = ScalePad(f.Padding, k);
+                    }
+                    if (parts[1] == "both" || parts[1] == "double")
                     {
                         f.Font = new Font(f.Font.FontFamily, f.Font.Size * k, f.Font.Style);
                         foreach (Control c in own) c.Font = new Font(c.Font.FontFamily, c.Font.Size * k, c.Font.Style);

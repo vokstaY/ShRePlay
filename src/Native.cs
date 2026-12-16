@@ -7,6 +7,10 @@ namespace ShRePlay
 {
     internal static class Native
     {
+        // ---------- scaling ----------
+        [DllImport("user32.dll")]
+        public static extern uint GetDpiForWindow(IntPtr hwnd);     // Windows 10 1607+
+
         // ---------- hotkeys ----------
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
