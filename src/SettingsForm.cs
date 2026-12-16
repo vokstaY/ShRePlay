@@ -339,6 +339,11 @@ namespace ShRePlay
 
             scroller.Controls.Add(mainPage);
             scroller.Controls.Add(settingsPage);
+            // fonts and sizes can still change after the window is shown (scaling): fit again whenever they do
+            mainPage.SizeChanged += (s, e) => { if (!onSettings) QueueFit(); };
+            settingsPage.SizeChanged += (s, e) => { if (onSettings) QueueFit(); };
+            top.SizeChanged += (s, e) => QueueFit();
+            footer.SizeChanged += (s, e) => QueueFit();
             Controls.Add(scroller);
             Controls.Add(footer);
             Controls.Add(top);
@@ -474,6 +479,35 @@ namespace ShRePlay
             // nothing focused at first: otherwise the big clip button would be, and Enter or Space would save a clip
             ActiveControl = null;
             FitToScreen(false);     // once more with everything really laid out
+            QueueFit();             // and after anything still waiting in the queue (late scaling)
+        }
+
+        bool fitting, fitQueued;
+        string lastFitLog;
+
+        /// <summary>Fits the window again once the layout has settled: sizes can still change after it is shown.</summary>
+        void QueueFit()
+        {
+            if (fitting || fitQueued || !IsHandleCreated || IsDisposed) return;
+            fitQueued = true;
+            BeginInvoke((Action)(() => { fitQueued = false; if (!IsDisposed) FitToScreen(false); }));
+        }
+
+        /// <summary>The bigger of what a control asks for and what it really takes now.</summary>
+        static Size Needs(Control c, Size proposed)
+        {
+            Size pref = c.GetPreferredSize(proposed);
+            return c.Visible ? new Size(Math.Max(pref.Width, c.Width), Math.Max(pref.Height, c.Height)) : pref;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int BarForDpi(int dpi) { return SystemInformation.GetVerticalScrollBarWidthForDpi(dpi); }
+
+        /// <summary>Scroll bar width on this window's screen (SystemInformation alone gives the width at the scaling Windows started with).</summary>
+        int ScrollBarWidth()
+        {
+            try { return BarForDpi((int)Math.Round(96 * Ui.Scale(this))); }
+            catch (MissingMethodException) { return SystemInformation.VerticalScrollBarWidth; }
         }
 
         /// <summary>
@@ -483,41 +517,66 @@ namespace ShRePlay
         /// </summary>
         void FitToScreen(bool center)
         {
-            if (!IsHandleCreated) return;
-            Rectangle area = Screen.FromControl(this).WorkingArea;
-            Size mainSize = mainPage.GetPreferredSize(Size.Empty), moreSize = settingsPage.GetPreferredSize(Size.Empty);
-            int contentW = Math.Max(mainSize.Width, moreSize.Width);
-            // the frame as it really is: after the scaling changes, Windows draws a taller title bar than WinForms
-            // reckons with when it sets ClientSize, and the page ended up 14 px short, with both scroll bars
-            int chromeW = Width - ClientSize.Width, chromeH = Height - ClientSize.Height;
-            int w = contentW + Padding.Horizontal + scroller.Padding.Horizontal;
-            int fixedH = top.GetPreferredSize(new Size(w - Padding.Horizontal, 0)).Height
-                         + footer.GetPreferredSize(new Size(contentW, 0)).Height + Padding.Vertical;
-            int maxH = area.Height - chromeH - 8;
-            int tallest = Math.Min(maxH, fixedH + Math.Max(mainSize.Height, moreSize.Height));
-            int h = Math.Min(maxH, fixedH + (onSettings ? moreSize.Height : mainSize.Height));
-            bool scrolls = fixedH + Math.Max(mainSize.Height, moreSize.Height) > maxH;
-            if (scrolls) w += SystemInformation.VerticalScrollBarWidth;   // room for the scroll bar, so no sideways one appears
-            w = Math.Min(w, area.Width - chromeW);
-            Size = new Size(w + chromeW, h + chromeH);
-
-            // check against the real layout: whatever the sums above missed by a few pixels makes the window bigger,
-            // so a page that fits on the screen never gets scroll bars
-            PerformLayout();
-            Control page = onSettings ? settingsPage : mainPage;
-            int missH = page.Height + scroller.Padding.Vertical - scroller.Height;
-            int missW = page.Width + scroller.Padding.Horizontal + (scrolls ? SystemInformation.VerticalScrollBarWidth : 0) - scroller.Width;
-            int addH = missH > 0 ? Math.Min(missH, Math.Max(0, maxH - ClientSize.Height)) : 0;
-            int addW = missW > 0 ? Math.Min(missW, Math.Max(0, area.Width - Width)) : 0;
-            if (addH > 0 || addW > 0) Size = new Size(Width + addW, Height + addH);
-
-            if (center) Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + Math.Max(0, (area.Height - tallest - chromeH) / 2));
-            else
+            if (!IsHandleCreated || fitting) return;
+            fitting = true;
+            try
             {
-                if (Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
-                if (Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
+                Rectangle area = Screen.FromControl(this).WorkingArea;
+                Control page = onSettings ? settingsPage : mainPage;
+                scroller.PerformLayout();
+                Size mainSize = Needs(mainPage, Size.Empty), moreSize = Needs(settingsPage, Size.Empty);
+                int contentW = Math.Max(mainSize.Width, moreSize.Width);
+                // the frame as it really is: after the scaling changes, Windows draws a taller title bar than WinForms
+                // reckons with when it sets ClientSize, and the page ended up short, with both scroll bars
+                int chromeW = Width - ClientSize.Width, chromeH = Height - ClientSize.Height;
+                int bar = ScrollBarWidth();
+                int w = contentW + Padding.Horizontal + scroller.Padding.Horizontal;
+                int topH = Needs(top, new Size(w - Padding.Horizontal, 0)).Height;
+                int footerH = Needs(footer, new Size(contentW, 0)).Height;
+                int fixedH = topH + footerH + Padding.Vertical;
+                int maxH = area.Height - chromeH - 8;
+                int tallest = Math.Min(maxH, fixedH + Math.Max(mainSize.Height, moreSize.Height));
+                int h = Math.Min(maxH, fixedH + (onSettings ? moreSize.Height : mainSize.Height));
+                bool scrolls = fixedH + Math.Max(mainSize.Height, moreSize.Height) > maxH;
+                if (scrolls) w += bar;   // room for the scroll bar, so no sideways one appears
+                w = Math.Min(w, area.Width - chromeW);
+                Size = new Size(w + chromeW, h + chromeH);
+
+                // check against the real layout: whatever the sums above missed makes the window bigger,
+                // so a page that fits on the screen never gets scroll bars
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    PerformLayout();
+                    scroller.PerformLayout();
+                    int needW = page.Width + scroller.Padding.Horizontal + (scrolls ? bar : 0);
+                    int needH = page.Height + scroller.Padding.Vertical;
+                    int addW = Math.Max(0, Math.Min(needW - scroller.Width, area.Width - Width));
+                    int addH = Math.Max(0, Math.Min(needH - scroller.Height, maxH - ClientSize.Height));
+                    if (addW == 0 && addH == 0) break;
+                    Size = new Size(Width + addW, Height + addH);
+                }
+
+                if (center) Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + Math.Max(0, (area.Height - tallest - chromeH) / 2));
+                else
+                {
+                    if (Bottom > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
+                    if (Right > area.Right) Left = Math.Max(area.Left, area.Right - Width);
+                }
+
+                // one line in app.log when the numbers change: the window is only ever seen on the user's screens
+                int gdiDpi = 0;
+                try { using (Graphics g = CreateGraphics()) gdiDpi = (int)g.DpiY; } catch { }
+                string fit = string.Format("window fit: page={0} dpi={1}/" + gdiDpi + " font={2} main={3} settings={4} top={5} footer={6} chrome={7}x{8} " +
+                                           "bar={9} client={10} scroller={11} pageNow={12} bars={13}/{14} area={15}",
+                    onSettings ? "settings" : "main", (int)Math.Round(96 * Ui.Scale(this)), Font.Height, Sz(mainSize), Sz(moreSize), topH, footerH,
+                    chromeW, chromeH, bar, Sz(ClientSize), Sz(scroller.Size), Sz(page.Size),
+                    scroller.VerticalScroll.Visible ? "V" : "-", scroller.HorizontalScroll.Visible ? "H" : "-", Sz(area.Size));
+                if (fit != lastFitLog) { lastFitLog = fit; Log.Info(fit); }
             }
+            finally { fitting = false; }
         }
+
+        static string Sz(Size s) { return s.Width + "x" + s.Height; }
 
         /// <summary>
         /// TableLayoutPanel does not scale fixed column widths with the screen's DPI (fonts and controls do),
