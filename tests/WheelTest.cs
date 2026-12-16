@@ -56,6 +56,9 @@ static class WheelTest
     static int Main()
     {
         Application.EnableVisualStyles();
+        // as Program.cs: buttons measure text with GDI (TextRenderer), like SteadyButton does; with the GDI+ default
+        // "Save" came out 3-4 px narrower than "Saved ✓" on Windows
+        Application.SetCompatibleTextRenderingDefault(false);
         L.Set("ru");
         var app = (TrayApp)FormatterServices.GetUninitializedObject(typeof(TrayApp));
         var settings = new Settings { MonitorDevice = "", Resolution = 1440, Codec = "h264", BufferSeconds = 150, Language = "ru" };
