@@ -234,7 +234,7 @@ namespace ShRePlay
 
             codec.Items.Add("");
             codec.Items.Add("");
-            codec.Width = 260;
+            codec.Width = 270;      // es "HEVC (H.265) — archivos más pequeños" needs 244 px of text at 100 % (260 left 238)
             codec.SelectedIndexChanged += (s, e) => UpdateHints();
             AddRow(settingsPage, codecLabel, codec);
             AddRow(settingsPage, null, sizeHint);
@@ -647,7 +647,7 @@ namespace ShRePlay
         /// The window got onto a screen with other scaling (WM_DPICHANGED, or let go there after a drag). Scaled here,
         /// not by WinForms, and placed wholly on one screen: a window left across two could flip between their scalings.
         /// </summary>
-        void ScreenDpiChanged(int dpi, Rectangle? suggested, Rectangle? keepOn = null)
+        void ScreenDpiChanged(int dpi, Rectangle? suggested, Rectangle? keepOn = null, Point? grip = null)
         {
             if (rescaling) return;
             var watch = Stopwatch.StartNew();
@@ -664,12 +664,13 @@ namespace ShRePlay
                 while (passes < 2)
                 {
                     passes++;
-                    Rescale(dpi, suggested, keepOn);
+                    Rescale(dpi, suggested, keepOn, grip);
                     int now = WindowDpi();
                     if (now <= 0 || now == appliedDpi) break;
                     dpi = now;
                     suggested = null;
                     keepOn = null;
+                    grip = null;
                 }
             }
             finally
@@ -684,24 +685,49 @@ namespace ShRePlay
                      ", window dpi now " + WindowDpi() + ", bars " + (scroller.VerticalScroll.Visible ? "V" : "-") + "/" + (scroller.HorizontalScroll.Visible ? "H" : "-"));
         }
 
-        void Rescale(int dpi, Rectangle? suggested, Rectangle? keepOn)
+        void Rescale(int dpi, Rectangle? suggested, Rectangle? keepOn, Point? grip)
         {
+            // let go after a drag: the window is scaled around the pointer
+            Func<Size, Point> place = grip.HasValue && keepOn.HasValue ? AroundGrip(grip.Value, Bounds, keepOn.Value) : null;
             // a window that grows first gets about its new size, then the contents are scaled into it: scaled into the
             // old, smaller window, the page got scroll bars, and WinForms took them away only a moment after the repaint.
             // One that shrinks is made smaller by FitToScreen, after its contents.
             if (appliedDpi > 0 && dpi > appliedDpi)
             {
                 float r = dpi / (float)appliedDpi;
-                if (suggested.HasValue && suggested.Value.Width >= Width) Bounds = suggested.Value;
-                else Size = new Size((int)Math.Round(Width * r), (int)Math.Round(Height * r));
+                var about = new Size((int)Math.Round(Width * r), (int)Math.Round(Height * r));
+                if (place != null) Bounds = new Rectangle(place(about), about);
+                else if (suggested.HasValue && suggested.Value.Width >= Width) Bounds = suggested.Value;
+                else Size = about;
             }
             else if (suggested.HasValue) Location = suggested.Value.Location;
             ApplyDpi(dpi);
             Rectangle area = keepOn ?? Screen.FromControl(this).WorkingArea;
-            KeepInside(area);
+            // on the new screen before it is measured: Windows draws its title bar for that screen. A window let go
+            // there with the new scaling already is not moved now, only once, by FitToScreen: moved inside the screen
+            // at its old, bigger size first, it went up and then down again.
+            if (place == null || WindowDpi() != dpi) KeepInside(area);
             UpdateBugIcon();
-            FitToScreen(false);
+            FitToScreen(false, place);
             KeepInside(area);
+        }
+
+        /// <summary>
+        /// Where a window let go after a drag goes, for a given size: the pointer keeps its place in it, as when Windows
+        /// scales a window under the pointer, and the window lies wholly on the screen. Scaled from its top-left corner
+        /// instead, a window that shrank ended up away from the pointer (gripped in the middle of the title bar, the
+        /// pointer was near its right end afterwards), and one that did not fit below was pushed up by its old size.
+        /// </summary>
+        static Func<Size, Point> AroundGrip(Point p, Rectangle was, Rectangle area)
+        {
+            return s =>
+            {
+                double k = s.Width / (double)Math.Max(1, was.Width);
+                int x = p.X - (int)Math.Round((p.X - was.Left) * k), y = p.Y - (int)Math.Round((p.Y - was.Top) * k);
+                x = Math.Max(area.Left, Math.Min(x, area.Right - s.Width));
+                y = Math.Max(area.Top, Math.Min(y, area.Bottom - s.Height));
+                return new Point(x, y);
+            };
         }
 
         bool rescaling;     // ScreenDpiChanged is at work: it fits the window itself at the end
@@ -725,8 +751,12 @@ namespace ShRePlay
             Point p = Cursor.Position;
             int dpi = Ui.ScreenDpiAt(p);
             if (dpi <= 0) dpi = WindowDpi();
-            if (dpi != appliedDpi || WindowDpi() != dpi) ScreenDpiChanged(dpi, null, Screen.FromPoint(p).WorkingArea);
-            else FitToScreen(false);
+            if (dpi != appliedDpi || WindowDpi() != dpi) ScreenDpiChanged(dpi, null, Screen.FromPoint(p).WorkingArea, p);
+            else
+            {
+                PerformLayout();    // held while it was dragged (WndProc)
+                FitToScreen(false);
+            }
         }
 
         static void SetRedraw(Control c, bool on)
@@ -738,6 +768,7 @@ namespace ShRePlay
         }
 
         bool inMoveLoop;    // the user is dragging the window: never move it from code then
+        bool layoutHeld;    // dragged: the layout waits until it is let go (WndProc)
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct RECT { public int Left, Top, Right, Bottom; }
@@ -769,11 +800,28 @@ namespace ShRePlay
                 m.Result = IntPtr.Zero;
                 return;
             }
-            if (m.Msg == WM_ENTERSIZEMOVE) inMoveLoop = true;
+            if (m.Msg == WM_ENTERSIZEMOVE)
+            {
+                inMoveLoop = true;
+                // Over a screen with other scaling Windows draws the title bar for that screen right away, in the same
+                // window: the page area gets a few pixels smaller (or bigger), and the page would show both scroll
+                // bars until the window is let go. Nothing is laid out while it is dragged: the bottom padding takes
+                // the difference. (Held from the start: the frame may change before WM_DPICHANGED arrives.)
+                if (!layoutHeld)
+                {
+                    SuspendLayout();
+                    layoutHeld = true;
+                }
+            }
             base.WndProc(ref m);
             if (m.Msg == WM_EXITSIZEMOVE)
             {
                 inMoveLoop = false;
+                if (layoutHeld)
+                {
+                    layoutHeld = false;
+                    ResumeLayout(false);    // laid out by DragEnded, for the scaling it is let go with
+                }
                 if (IsHandleCreated) DragEnded();
             }
         }
@@ -838,9 +886,13 @@ namespace ShRePlay
         /// same width, and the window is placed so the taller page fits below the same top edge: switching pages
         /// only moves the bottom edge.
         /// </summary>
-        void FitToScreen(bool center)
+        void FitToScreen(bool center) { FitToScreen(center, null); }
+
+        /// <param name="place">where the window goes for a size (let go after a drag): set together with the size, one move</param>
+        void FitToScreen(bool center, Func<Size, Point> place)
         {
-            if (!IsHandleCreated || fitting) return;
+            // layout held while dragged: measured against a page area that is not laid out, it would grow each pass
+            if (!IsHandleCreated || fitting || layoutHeld) return;
             fitting = true;
             try
             {
@@ -863,7 +915,7 @@ namespace ShRePlay
                 bool scrolls = fixedH + Math.Max(mainSize.Height, moreSize.Height) > maxH;
                 if (scrolls) w += bar;   // room for the scroll bar, so no sideways one appears
                 w = Math.Min(w, area.Width - chromeW);
-                Size = new Size(w + chromeW, h + chromeH);
+                SetWindowSize(new Size(w + chromeW, h + chromeH), place);
 
                 // check against the real layout: whatever the sums above missed makes the window bigger,
                 // so a page that fits on the screen never gets scroll bars
@@ -876,10 +928,11 @@ namespace ShRePlay
                     int addW = Math.Max(0, Math.Min(needW - scroller.Width, area.Width - Width));
                     int addH = Math.Max(0, Math.Min(needH - scroller.Height, maxH - ClientSize.Height));
                     if (addW == 0 && addH == 0) break;
-                    Size = new Size(Width + addW, Height + addH);
+                    SetWindowSize(new Size(Width + addW, Height + addH), place);
                 }
 
                 if (inMoveLoop) { }     // being dragged: the size may change, the place is the user's
+                else if (place != null) { }     // placed with the size
                 else if (center) Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + Math.Max(0, (area.Height - tallest - chromeH) / 2));
                 else
                 {
@@ -902,6 +955,12 @@ namespace ShRePlay
         }
 
         static string Sz(Size s) { return s.Width + "x" + s.Height; }
+
+        void SetWindowSize(Size s, Func<Size, Point> place)
+        {
+            if (place == null) Size = s;
+            else Bounds = new Rectangle(place(s), s);
+        }
 
         /// <summary>
         /// TableLayoutPanel does not scale fixed column widths with the screen's DPI (fonts and controls do),

@@ -112,7 +112,7 @@ static class UiShot
                     }
                     f.ResumeLayout(true);
                 }
-                sf.GetMethod("ScreenDpiChanged", flags).Invoke(f, new object[] { (int)Math.Round(96 * to), null, null });
+                sf.GetMethod("ScreenDpiChanged", flags).Invoke(f, new object[] { (int)Math.Round(96 * to), null, null, null });
             };
             mt.Start();
         }
