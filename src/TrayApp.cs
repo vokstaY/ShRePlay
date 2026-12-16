@@ -512,7 +512,7 @@ namespace ShRePlay
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             SystemEvents.SessionEnding -= OnSessionEnding;
             stateTimer.Stop();
-            try { if (settingsForm != null) settingsForm.Close(); } catch { }
+            try { if (settingsForm != null) settingsForm.CloseWithoutAsking(); } catch { }
             try { if (reportForm != null) reportForm.Close(); } catch { }
             try { if (aboutForm != null) aboutForm.Close(); } catch { }
             tray.Visible = false;

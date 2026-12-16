@@ -69,7 +69,8 @@ namespace ShRePlay
         string noticeUri;
         readonly Button change = MakeButton(false), open = MakeButton(false), reset = MakeButton(false);
         readonly Button tempChange = MakeButton(false), tempOpen = MakeButton(false), tempReset = MakeButton(false);
-        readonly Button save = MakeButton(true), close = MakeButton(false), logs = MakeButton(false);
+        readonly SteadyButton save = StyleButton(new SteadyButton(), true);     // "Save" / "Saved ✓", one width
+        readonly Button close = MakeButton(false), logs = MakeButton(false);
         readonly Button report = MakeButton(false);     // bug icon: "Report a problem"
         readonly Button about = MakeButton(false);      // "i" icon: About ShRePlay
         readonly ToolTip tips = new ToolTip();
@@ -83,11 +84,14 @@ namespace ShRePlay
         string chosenTemp;
         string tempError;       // why the folder just picked for temporary files does not work
         string saveError;
+        string savedState;      // what the window's values were when loaded or last saved (StateOf)
+        bool savedHere;         // something was saved in this window: "Saved ✓" while nothing has changed since
 
         /// <summary>
         /// One window, two pages. The main page is for using ShRePlay: status, big buttons to save a clip and record,
         /// what is recorded (monitor, microphone). The settings page (gear, top right) has what is set once; the arrow
-        /// top left comes back. Switching pages keeps unsaved changes; "Save" below applies both pages.
+        /// top left comes back. Switching pages keeps unsaved changes; "Save" below applies both pages and leaves the window
+        /// open ("Saved ✓"); closing it with changes not saved asks first.
         /// </summary>
         public SettingsForm(TrayApp app, bool openSettings = false)
         {
@@ -329,7 +333,7 @@ namespace ShRePlay
             bottom.Controls.Add(language, 0, 0);
             var actions = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
             save.Click += (s, e) => SaveSettings();
-            close.Click += (s, e) => Close();
+            close.Click += (s, e) => Close();       // asks first if something was changed and not saved (OnFormClosing)
             logs.Click += (s, e) => OpenFolder(Native.VisibleLocalPath(Path.Combine("ShRePlay", "logs")));
             report.Click += (s, e) => app.ShowReport(null);
             about.Click += (s, e) => app.ShowAbout();
@@ -363,6 +367,15 @@ namespace ShRePlay
             onSettings = openSettings;
             ApplyPage();
             ApplyTexts();
+            // "Save" turns green as soon as anything differs from what is saved (and grey again if it is changed back)
+            savedState = StateOf(FromForm());
+            EventHandler changed = (s, e) => UpdateSaveButton();
+            length.ValueChanged += changed;
+            foreach (HotkeyBox hb in new[] { hotkey, recordHotkey, pauseHotkey, showHotkey }) hb.Changed += changed;
+            foreach (ComboBox box in new[] { monitor, mic, resolution, codec }) box.SelectedIndexChanged += changed;
+            autostart.CheckedChanged += changed;
+            sound.CheckedChanged += changed;
+            UpdateSaveButton();
             statusTimer.Tick += (s, e) => RefreshStatus();
             statusTimer.Start();
         }
@@ -1069,7 +1082,7 @@ namespace ShRePlay
             autostart.Text = L.T("autostart");
             sound.Text = L.T("sound");
             soundHint.Text = L.T("sound.hint");
-            save.Text = L.T("btn.save");
+            UpdateSaveButton();
             close.Text = L.T("btn.close");
             logs.Text = L.T("btn.logs");
             tips.SetToolTip(report, L.T("report.button"));
@@ -1127,12 +1140,14 @@ namespace ShRePlay
         void ShowFolder()
         {
             folder.Text = new Settings { SaveFolder = chosenFolder }.EffectiveSaveFolder;
+            UpdateSaveButton();
         }
 
         /// <summary>Where the temporary files really go: ShRePlay's own folder inside the chosen one.</summary>
         void ShowTempFolder()
         {
             tempFolder.Text = string.IsNullOrWhiteSpace(chosenTemp) ? Native.VisibleLocalPath("ShRePlay") : Recorder.TempRootFor(chosenTemp);
+            UpdateSaveButton();
         }
 
         /// <summary>Output height for the size estimates: never above the monitor's own.</summary>
@@ -1255,7 +1270,8 @@ namespace ShRePlay
             catch (Exception ex) { Log.Error("open folder", ex); }
         }
 
-        void SaveSettings()
+        /// <summary>The settings as the window shows them now (what "Save" would apply).</summary>
+        Settings FromForm()
         {
             Settings s = app.CurrentSettings.Clone();
             s.BufferSeconds = length.Seconds;
@@ -1276,10 +1292,85 @@ namespace ShRePlay
             s.TempFolder = chosenTemp ?? "";
             s.AutoStart = autostart.Checked;
             s.Sound = sound.Checked;
+            return s;
+        }
 
+        /// <summary>Everything this window sets, in one string: two states are the same if their strings are.</summary>
+        static string StateOf(Settings s)
+        {
+            return string.Join("|", new object[] { s.BufferSeconds, s.HotkeyMods, s.HotkeyKey, s.RecordMods, s.RecordKey,
+                s.PauseMods, s.PauseKey, s.ShowMods, s.ShowKey, s.MonitorDevice, s.Resolution, s.Codec, s.Mic,
+                s.SaveFolder, s.TempFolder, s.AutoStart, s.Sound });
+        }
+
+        /// <summary>Something in the window differs from what is saved.</summary>
+        bool HasChanges()
+        {
+            return savedState != null && StateOf(FromForm()) != savedState;
+        }
+
+        /// <summary>
+        /// Saves and stays open: the window is also for using ShRePlay, and "Close" is right next to it.
+        /// On success the button says "Saved ✓"; a problem (e.g. a hotkey another program has) shows in red below.
+        /// </summary>
+        void SaveSettings()
+        {
+            Settings s = FromForm();
             saveError = app.ApplySettings(s);
-            if (saveError == null) Close();
-            else RefreshStatus();
+            if (saveError == null)
+            {
+                savedState = StateOf(s);
+                savedHere = true;
+            }
+            RefreshStatus();    // the error line, the hotkeys and clip length on the big buttons, the Save button
+        }
+
+        /// <summary>
+        /// "Save" shows whether there is anything to save: green when something was changed, grey when not, and
+        /// "Saved ✓" (grey with green text) once this window has saved what it shows.
+        /// </summary>
+        void UpdateSaveButton()
+        {
+            if (savedState == null) return;     // still being filled in
+            // the temporary files notice says "Save" tries the chosen folder again, so then there is something to do
+            bool pending = HasChanges() || (app.Recorder != null && app.Recorder.TempFallbackFor != null);
+            bool showSaved = !pending && savedHere;
+            string plain = L.T("btn.save"), saved = L.T("btn.saved");
+            string text = showSaved ? saved : plain;
+            Color back = pending ? Theme.Accent : Theme.Input;
+            Color fore = pending ? Color.Black : showSaved ? Theme.Accent : Theme.Muted;
+            Cursor cursor = pending ? Cursors.Hand : Cursors.Default;
+            // called every second with the status: change only what differs, no repaint for nothing
+            save.OtherText = showSaved ? plain : saved;
+            if (save.Text != text) save.Text = text;
+            if (save.BackColor != back) save.BackColor = back;
+            if (save.ForeColor != fore) save.ForeColor = fore;
+            if (save.Cursor != cursor) save.Cursor = cursor;
+        }
+
+        bool closeWithoutAsking;
+
+        /// <summary>ShRePlay is exiting: close without asking about unsaved changes.</summary>
+        public void CloseWithoutAsking()
+        {
+            closeWithoutAsking = true;
+            Close();
+        }
+
+        /// <summary>Closed by the user (Close, X, Esc, Alt+F4) with changes not saved: Save / Don't save / Cancel.</summary>
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (e.Cancel || closeWithoutAsking || e.CloseReason != CloseReason.UserClosing || !HasChanges()) return;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;     // closed from the taskbar
+            DialogResult answer;
+            using (var ask = new SaveChangesForm()) answer = ask.ShowDialog(this);
+            if (answer == DialogResult.Yes)
+            {
+                SaveSettings();
+                if (saveError != null) e.Cancel = true;     // stays open and shows what went wrong
+            }
+            else if (answer != DialogResult.No) e.Cancel = true;
         }
 
         public void RefreshStatus()
@@ -1288,6 +1379,7 @@ namespace ShRePlay
             Recorder r = app.Recorder;
             string err = saveError;
             UpdateRecordButtons(r);
+            UpdateSaveButton();
             if (r.ManualRecording && err == null && !r.IsRecording) err = r.LastError;   // e.g. ffmpeg.exe was closed
             if (r.ManualRecording && r.ManualPaused)
             {
@@ -1391,7 +1483,7 @@ namespace ShRePlay
 
         static ComboBox MakeCombo()
         {
-            return new ComboBox
+            return new PageComboBox     // the mouse wheel scrolls the page, it does not change the choice
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 FlatStyle = FlatStyle.Flat,
@@ -1417,16 +1509,18 @@ namespace ShRePlay
 
         static Button MakeButton(bool primary)
         {
-            var b = new Button
-            {
-                AutoSize = true,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = primary ? Theme.Accent : Theme.Input,
-                ForeColor = primary ? Color.Black : Theme.Text,
-                Padding = new Padding(10, 3, 10, 3),
-                Margin = new Padding(0, 0, 8, 0),
-                Cursor = Cursors.Hand,
-            };
+            return StyleButton(new Button(), primary);
+        }
+
+        static T StyleButton<T>(T b, bool primary) where T : Button
+        {
+            b.AutoSize = true;
+            b.FlatStyle = FlatStyle.Flat;
+            b.BackColor = primary ? Theme.Accent : Theme.Input;
+            b.ForeColor = primary ? Color.Black : Theme.Text;
+            b.Padding = new Padding(10, 3, 10, 3);
+            b.Margin = new Padding(0, 0, 8, 0);
+            b.Cursor = Cursors.Hand;
             b.FlatAppearance.BorderSize = 0;
             return b;
         }

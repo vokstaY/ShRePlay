@@ -24,6 +24,7 @@ static class UiShot
         if (args[1] == "pick") f = new LanguageForm("ru");
         else if (args[1] == "crash") f = new CrashOfferForm();
         else if (args[1] == "about") f = new AboutForm();
+        else if (args[1] == "unsaved") f = new SaveChangesForm();      // closing with changes not saved
         else if (args[1].StartsWith("gpu"))
         {
             var g = new GpuInfo { VendorId = args[1] == "gpu-amd" ? 0x1002u : GpuInfo.Nvidia,
@@ -46,7 +47,8 @@ static class UiShot
                 SetF(rec, "tempFallbackFor", s.TempFolder);
                 SetF(rec, "tempProblem", L.F("temp.err.drive", "D:"));
             }
-            if (args[1] != "settings" && args[1] != "blocked" && args[1] != "border" && args[1] != "temp" && !args[1].StartsWith("report"))
+            bool idle = args[1] == "settings" || args[1] == "changed" || args[1] == "saved";      // not recording a video
+            if (!idle && args[1] != "blocked" && args[1] != "border" && args[1] != "temp" && !args[1].StartsWith("report"))
             {
                 SetF(rec, "recActive", true);
                 SetF(rec, "recStartedUtc", DateTime.UtcNow.AddSeconds(-83));
@@ -61,7 +63,19 @@ static class UiShot
                     typeof(ReportForm).GetMethod("ShowStatus", BindingFlags.NonPublic | BindingFlags.Instance)
                         .Invoke(f, new object[] { L.F("report.sent", BugReport.Email), Theme.Accent });
             }
-            else f = new SettingsForm(app, args.Length > 2 && args[2] == "page");   // "page": open on the settings page
+            else
+            {
+                f = new SettingsForm(app, args.Length > 2 && args[2] == "page");   // "page": open on the settings page
+                const BindingFlags inst = BindingFlags.NonPublic | BindingFlags.Instance;
+                // "changed": something differs from what is saved (green "Save"); "saved": just saved ("Saved ✓")
+                if (args[1] == "changed")
+                    ((ComboBox)typeof(SettingsForm).GetField("codec", inst).GetValue(f)).SelectedIndex = 1;
+                if (args[1] == "saved")
+                {
+                    SetF(f, "savedHere", true);
+                    typeof(SettingsForm).GetMethod("UpdateSaveButton", inst).Invoke(f, null);
+                }
+            }
         }
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(10, 10);

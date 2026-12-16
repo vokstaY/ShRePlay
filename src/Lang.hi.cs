@@ -84,6 +84,10 @@ namespace ShRePlay
                 { "describe", "मॉनिटर {0} · {1}p {2} · 60 FPS" },
                 { "btn.save", "सहेजें" },
                 { "btn.close", "बंद करें" },
+                { "btn.saved", "सहेजा गया ✓" },
+                { "unsaved.text", "सेटिंग्स में किए गए बदलाव सहेजें?" },
+                { "btn.dontsave", "न सहेजें" },
+                { "btn.cancel", "रद्द करें" },
                 { "btn.logs", "लॉग" },
                 { "report.button", "समस्या बताएँ" },
 
