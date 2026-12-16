@@ -777,13 +777,19 @@ namespace ShRePlay
         {
             // keyboard "Browser back" key, and mice whose software sends the back button as a command
             const int WM_APPCOMMAND = 0x0319, APPCOMMAND_BROWSER_BACK = 1;
-            const int WM_DPICHANGED = 0x02E0, WM_ENTERSIZEMOVE = 0x0231, WM_EXITSIZEMOVE = 0x0232;
+            const int WM_DPICHANGED = 0x02E0, WM_GETDPISCALEDSIZE = 0x02E4, WM_ENTERSIZEMOVE = 0x0231, WM_EXITSIZEMOVE = 0x0232;
             if (m.Msg == WM_APPCOMMAND && onSettings && ((int)((long)m.LParam >> 16) & 0x0FFF) == APPCOMMAND_BROWSER_BACK)
             {
                 ShowPage(false);
                 m.Result = (IntPtr)1;
                 return;
             }
+            // Dragged onto a screen with other scaling, Windows resizes the window on the way (by 150 % / 100 % and
+            // back), but the contents are scaled only when it is let go: on the author's PC the page was cut off, or sat
+            // small in a big window with scroll bars, until then. Asked for the new size, the window keeps its page area
+            // as it is; only the title bar changes, which Windows draws for the screen.
+            if (m.Msg == WM_GETDPISCALEDSIZE && inMoveLoop && IsHandleCreated && SameClientSize(ref m))
+                return;
             if (m.Msg == WM_DPICHANGED && IsHandleCreated)
             {
                 // not passed to WinForms (its own rescaling is what went wrong), only to Windows' default handling;
@@ -824,6 +830,37 @@ namespace ShRePlay
                 }
                 if (IsHandleCreated) DragEnded();
             }
+        }
+
+        /// <summary>
+        /// WM_GETDPISCALEDSIZE: the window size for the new scaling that keeps the client area (the page) as it is,
+        /// i.e. the size Windows proposes plus the difference between the frames at the new and the current scaling.
+        /// False when it cannot be worked out (older Windows): Windows then scales the size itself.
+        /// </summary>
+        bool SameClientSize(ref Message m)
+        {
+            try
+            {
+                uint newDpi = (uint)((long)m.WParam & 0xFFFF), oldDpi = Native.GetDpiForWindow(Handle);
+                if (newDpi == 0 || oldDpi == 0) return false;
+                uint style = (uint)Native.GetWindowLongPtr(Handle, Native.GWL_STYLE).ToInt64();
+                uint exStyle = (uint)Native.GetWindowLongPtr(Handle, Native.GWL_EXSTYLE).ToInt64();
+                var a = new Native.RECT(); var b = new Native.RECT();
+                if (!Native.AdjustWindowRectExForDpi(ref a, style, false, exStyle, oldDpi)) return false;
+                if (!Native.AdjustWindowRectExForDpi(ref b, style, false, exStyle, newDpi)) return false;
+                // SIZE { cx, cy }: in, the size Windows has in mind (the current one for a move); out, the one wanted
+                int cx = System.Runtime.InteropServices.Marshal.ReadInt32(m.LParam, 0);
+                int cy = System.Runtime.InteropServices.Marshal.ReadInt32(m.LParam, 4);
+                cx += (b.Right - b.Left) - (a.Right - a.Left);
+                cy += (b.Bottom - b.Top) - (a.Bottom - a.Top);
+                System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam, 0, cx);
+                System.Runtime.InteropServices.Marshal.WriteInt32(m.LParam, 4, cy);
+                Log.Info("window keeps its page while dragged: dpi " + oldDpi + " -> " + newDpi + ", window " + cx + "x" + cy);
+                m.Result = (IntPtr)1;
+                return true;
+            }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
         }
 
         /// <summary>
