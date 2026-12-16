@@ -426,15 +426,27 @@ namespace ShRePlay
         /// </summary>
         void UpdateBugIcon()
         {
+            float k = IconScale();
+            UpdateIcons(k);
+            report.Size = about.Size = new Size(logs.Height + (int)Math.Round(4 * k), logs.Height);
+        }
+
+        /// <summary>The scaling the window is laid out for; icons follow it, not the screen it is passing over.</summary>
+        float IconScale() { return appliedDpi > 0 ? appliedDpi / 96f : Ui.Scale(this); }
+
+        /// <summary>
+        /// All pictures on buttons. Done before the layout when the scaling changes: the language button is auto-sized
+        /// and only grows, so with the old, bigger flag it stayed too big after a move to a screen with less scaling.
+        /// </summary>
+        void UpdateIcons(float k)
+        {
             Image old = report.Image, oldInfo = about.Image;
-            float k = Ui.Scale(this);
             int size = (int)Math.Round(18 * k);
             report.Image = BugIcon.Make(size, Theme.Text);
             about.Image = InfoIcon.Make(size, Theme.Text);
-            report.Size = about.Size = new Size(logs.Height + (int)Math.Round(4 * k), logs.Height);
             if (old != null) old.Dispose();
             if (oldInfo != null) oldInfo.Dispose();
-            UpdateFlag();
+            UpdateFlag(k);
             // gear and back arrow at the top: a bit bigger, they are what you look for to move between pages
             Image oldGear = gear.Image, oldBack = back.Image;
             int nav = (int)Math.Round(20 * k);
@@ -447,10 +459,11 @@ namespace ShRePlay
 
 
         /// <summary>The flag on the language button, drawn for the screen's scaling like the other icons.</summary>
-        void UpdateFlag()
+        void UpdateFlag() { UpdateFlag(IconScale()); }
+
+        void UpdateFlag(float k)
         {
             Image old = language.Image;
-            float k = Ui.Scale(this);
             language.Image = Flags.Make(L.Code, (int)Math.Round(22 * k), (int)Math.Round(15 * k));
             if (old != null) old.Dispose();
         }
@@ -570,6 +583,7 @@ namespace ShRePlay
                                 if (cols[i] > 0) t.ColumnStyles[i].Width = cols[i] * k;
                     }
                     Padding = ScalePadding(designPadding, k);
+                    UpdateIcons(k);
                     ShrinkAutoSized(all, k);
                 }
                 finally
@@ -630,28 +644,33 @@ namespace ShRePlay
         }
 
         /// <summary>
-        /// The window got onto a screen with other scaling (WM_DPICHANGED). Scaled here, not by WinForms; the size is
-        /// the one Windows suggests (it keeps the window steady under the pointer while it is dragged), then fitted to
-        /// the contents without moving the window: moving it while it is dragged across two screens made it jump
-        /// between them and scale back and forth.
+        /// The window got onto a screen with other scaling (WM_DPICHANGED, or let go there after a drag). Scaled here,
+        /// not by WinForms, and placed wholly on one screen: a window left across two could flip between their scalings.
         /// </summary>
         void ScreenDpiChanged(int dpi, Rectangle? suggested, Rectangle? keepOn = null)
         {
+            if (rescaling) return;
             var watch = Stopwatch.StartNew();
-            // nothing is painted until the window is done: otherwise every half-scaled step shows up while it is dragged
+            // nothing is painted until the window is done: otherwise every half-scaled step shows up
             Control[] parts = { top, scroller, footer };
             foreach (Control c in parts) SetRedraw(c, false);
             rescaling = true;
+            int passes = 0;
             try
             {
-                ApplyDpi(dpi);
-                if (suggested.HasValue) Location = suggested.Value.Location;    // the size comes from the contents
-                Rectangle area = keepOn ?? Screen.FromControl(this).WorkingArea;
-                KeepInside(area);
-                UpdateBugIcon();
-                FitToScreen(false);
-                // wholly on one screen: a window left across two could flip between their scalings as it resizes
-                KeepInside(area);
+                // Moving and resizing the window below can put it mostly on the other screen; Windows then changes its
+                // scaling again (WM_DPICHANGED is ignored while this runs). Then once more, for the screen it is on now.
+                // Build 8's log: three rescales in 300 ms for one crossing of the edge, before this.
+                while (passes < 2)
+                {
+                    passes++;
+                    Rescale(dpi, suggested, keepOn);
+                    int now = WindowDpi();
+                    if (now <= 0 || now == appliedDpi) break;
+                    dpi = now;
+                    suggested = null;
+                    keepOn = null;
+                }
             }
             finally
             {
@@ -661,10 +680,31 @@ namespace ShRePlay
                 catch (EntryPointNotFoundException) { Refresh(); }
                 catch (DllNotFoundException) { Refresh(); }
             }
-            Log.Info("window rescaled for dpi " + dpi + " in " + watch.ElapsedMilliseconds + " ms");
+            Log.Info("window rescaled for dpi " + dpi + " in " + watch.ElapsedMilliseconds + " ms" + (passes > 1 ? " (2 passes)" : "") +
+                     ", window dpi now " + WindowDpi() + ", bars " + (scroller.VerticalScroll.Visible ? "V" : "-") + "/" + (scroller.HorizontalScroll.Visible ? "H" : "-"));
         }
 
-        bool rescaling;     // ScreenDpiChanged fits the window itself at the end
+        void Rescale(int dpi, Rectangle? suggested, Rectangle? keepOn)
+        {
+            // a window that grows first gets about its new size, then the contents are scaled into it: scaled into the
+            // old, smaller window, the page got scroll bars, and WinForms took them away only a moment after the repaint.
+            // One that shrinks is made smaller by FitToScreen, after its contents.
+            if (appliedDpi > 0 && dpi > appliedDpi)
+            {
+                float r = dpi / (float)appliedDpi;
+                if (suggested.HasValue && suggested.Value.Width >= Width) Bounds = suggested.Value;
+                else Size = new Size((int)Math.Round(Width * r), (int)Math.Round(Height * r));
+            }
+            else if (suggested.HasValue) Location = suggested.Value.Location;
+            ApplyDpi(dpi);
+            Rectangle area = keepOn ?? Screen.FromControl(this).WorkingArea;
+            KeepInside(area);
+            UpdateBugIcon();
+            FitToScreen(false);
+            KeepInside(area);
+        }
+
+        bool rescaling;     // ScreenDpiChanged is at work: it fits the window itself at the end
 
         void KeepInside(Rectangle area)
         {
@@ -674,15 +714,18 @@ namespace ShRePlay
         }
 
         /// <summary>
-        /// The window was let go after being dragged. If it got onto a screen with other scaling on the way, it is
-        /// scaled now, once, and placed wholly on the screen with the pointer. Scaling while it was dragged made it jump:
-        /// a window that grows around the pointer reaches back over the edge, Windows gives it the other screen's
-        /// scaling again, it shrinks, and so on (worst towards a screen with more scaling).
+        /// The window was let go after being dragged. It is scaled now, once, for the screen with the pointer, and placed
+        /// wholly on that screen. Scaling while it was dragged made it jump: a window that grows around the pointer
+        /// reaches back over the edge, Windows gives it the other screen's scaling again, it shrinks, and so on (worst
+        /// towards a screen with more scaling). The pointer's screen, not the one with most of the window: dragged by
+        /// the left end of the title bar to the left, the pointer is on the new screen before most of the window is.
         /// </summary>
         void DragEnded()
         {
-            int dpi = WindowDpi();
-            if (dpi != appliedDpi) ScreenDpiChanged(dpi, null, Screen.FromPoint(Cursor.Position).WorkingArea);
+            Point p = Cursor.Position;
+            int dpi = Ui.ScreenDpiAt(p);
+            if (dpi <= 0) dpi = WindowDpi();
+            if (dpi != appliedDpi || WindowDpi() != dpi) ScreenDpiChanged(dpi, null, Screen.FromPoint(p).WorkingArea);
             else FitToScreen(false);
         }
 
@@ -715,7 +758,9 @@ namespace ShRePlay
                 // not passed to WinForms (its own rescaling is what went wrong), only to Windows' default handling;
                 // this window scales itself
                 DefWndProc(ref m);
-                if (!inMoveLoop)    // while it is dragged, nothing changes until it is let go (DragEnded)
+                // while it is dragged, nothing changes until it is let go (DragEnded); while it is being rescaled, that
+                // checks the scaling again at the end
+                if (!inMoveLoop && !rescaling)
                 {
                     int dpi = (int)((long)m.WParam & 0xFFFF);
                     var r = (RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(RECT));

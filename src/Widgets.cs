@@ -43,6 +43,24 @@ namespace ShRePlay
             catch (DllNotFoundException) { noWindowDpi = true; }
             return 0;
         }
+
+        static bool noMonitorDpi;
+
+        /// <summary>The DPI of the screen under a point (its scaling in Windows' settings), 0 if unknown.</summary>
+        public static int ScreenDpiAt(Point p)
+        {
+            if (TestScale > 0) return (int)Math.Round(96 * TestScale);
+            if (noMonitorDpi) return 0;
+            try
+            {
+                IntPtr mon = Native.MonitorFromPoint(new Native.POINT { X = p.X, Y = p.Y }, 2 /* MONITOR_DEFAULTTONEAREST */);
+                uint x, y;
+                if (mon != IntPtr.Zero && Native.GetDpiForMonitor(mon, 0 /* MDT_EFFECTIVE_DPI */, out x, out y) == 0) return (int)y;
+            }
+            catch (EntryPointNotFoundException) { noMonitorDpi = true; }    // older Windows, mono
+            catch (DllNotFoundException) { noMonitorDpi = true; }
+            return 0;
+        }
     }
 
     /// <summary>
