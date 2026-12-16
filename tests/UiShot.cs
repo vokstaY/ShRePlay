@@ -65,6 +65,40 @@ static class UiShot
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(10, 10);
         f.Shown += (o, e) => f.Location = new Point(10, 10);    // forms that centre themselves in OnLoad (About)
+        // SHREPLAY_TEST_MOVE=1.0:layout — 2.5 s after opening, act as if the window was dragged to a screen with that
+        // scaling: WinForms' own part ("none", "layout" = sizes only, as seen on Windows, "both" = sizes and fonts),
+        // then what the window does on WM_DPICHANGED
+        string move = Environment.GetEnvironmentVariable("SHREPLAY_TEST_MOVE");
+        if (!string.IsNullOrEmpty(move) && f is SettingsForm)
+        {
+            var mt = new Timer { Interval = 2500 };
+            mt.Tick += (o, e) =>
+            {
+                mt.Stop();
+                string[] parts = move.Split(':');
+                float to = float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
+                float k = to / Ui.Scale(f);
+                Ui.TestScale = to;
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+                Type sf = typeof(SettingsForm);
+                if (parts.Length > 1 && parts[1] != "none")
+                {
+                    var own = new System.Collections.Generic.List<Control>(
+                        ((System.Collections.Generic.Dictionary<Control, float>)sf.GetField("designFonts", flags).GetValue(f)).Keys);
+                    f.SuspendLayout();
+                    f.Size = new Size((int)(f.Width * k), (int)(f.Height * k));      // the rectangle Windows suggests
+                    sf.GetMethod("ScaleLayout", flags).Invoke(f, new object[] { k, sf.GetMethod("AllControls", flags).Invoke(f, null) });
+                    if (parts[1] == "both")
+                    {
+                        f.Font = new Font(f.Font.FontFamily, f.Font.Size * k, f.Font.Style);
+                        foreach (Control c in own) c.Font = new Font(c.Font.FontFamily, c.Font.Size * k, c.Font.Style);
+                    }
+                    f.ResumeLayout(true);
+                }
+                sf.GetMethod("ScreenDpiChanged", flags).Invoke(f, null);
+            };
+            mt.Start();
+        }
         var t = new Timer { Interval = 7000 };
         t.Tick += (o, e) => Application.Exit();
         t.Start();

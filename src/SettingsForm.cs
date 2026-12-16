@@ -105,7 +105,7 @@ namespace ShRePlay
             Padding = new Padding(20, 10, 6, 14);
 
             // top: [← back] title [⚙ settings]; stays put while the page below scrolls
-            top = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0), Padding = new Padding(0, 0, 0, 4) };
+            top = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, Margin = new Padding(0), Padding = new Padding(0, 0, 0, 4) };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -455,7 +455,7 @@ namespace ShRePlay
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            MatchWindowDpi();
+            MatchWindowDpi(true);
             UpdateBugIcon();
             FitToScreen(true);
         }
@@ -464,42 +464,110 @@ namespace ShRePlay
         /// WinForms scales the window for the scaling Windows had at sign-in (the "system DPI"). When the screen the
         /// window is on has another one (scaling changed without signing out, or a second monitor with other
         /// scaling), the title bar comes out at 150 % and everything inside at 100 %, too small and with scroll bars.
-        /// Then scale the inside ourselves: sizes, margins, columns and every font. Measured against the font size
-        /// it already has, so it never scales twice (also after WinForms handled a change of screen itself).
+        /// Then scale the inside ourselves. Layout (sizes, margins, columns) and fonts are checked separately against
+        /// what they should be for this screen, because on a move between monitors WinForms rescales the layout but
+        /// not the fonts (seen on the author's PC); scaling both again made the layout shrink twice.
         /// </summary>
-        void MatchWindowDpi()
+        void MatchWindowDpi(bool firstTime)
         {
-            try { MatchWindowDpiCore(); }
+            try
+            {
+                // after any change (and after every move: WinForms may have changed things itself) let the buttons
+                // that size themselves measure their text again
+                if (MatchWindowDpiCore(firstTime) || !firstTime) ShrinkAutoSized();
+            }
             catch (Exception ex) { Log.Error("window scaling", ex); }      // never lose the window over this
         }
 
-        void MatchWindowDpiCore()
-        {
-            if (systemDpi <= 0) return;
-            int dpi = (int)Math.Round(96 * Ui.Scale(this));
-            float have = Font.SizeInPoints / BaseFontSize;        // how far the fonts are scaled already
-            float want = dpi / (float)systemDpi;                   // fonts in points are drawn at the system DPI
-            float factor = want / have;
-            if (Math.Abs(factor - 1f) < 0.03f) return;
-            Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "window scaling: system dpi {0}, screen dpi {1}, fonts at {2:0.00}, scaling by {3:0.00}", systemDpi, dpi, have, factor));
+        /// <summary>Controls with a font of their own (not the window's) and its size at 100 %.</summary>
+        Dictionary<Control, float> designFonts;
 
-            // controls with a font of their own (not the window's) need theirs scaled too; margins, paddings and wrap
-            // widths are noted so anything Scale() leaves as it was (it differs between .NET versions) is scaled here
+        bool MatchWindowDpiCore(bool firstTime)
+        {
+            if (systemDpi <= 0) return false;
+            int dpi = (int)Math.Round(96 * Ui.Scale(this));
+            var all = AllControls();
+            if (designFonts == null)
+            {
+                // first call (OnLoad): nothing has touched the fonts yet, they are the sizes set in the constructor
+                designFonts = new Dictionary<Control, float>();
+                foreach (Control c in all)
+                    if (!ReferenceEquals(c.Font, c.Parent.Font)) designFonts[c] = c.Font.Size;
+            }
+
+            // fonts are in points, and WinForms draws points at the system DPI
+            float fontWant = dpi / (float)systemDpi;
+            float fontHave = Font.Size / BaseFontSize;
+            // layout is in pixels: at first WinForms scales it for the system DPI (maybe still to come, so only the
+            // difference is added); later the label column tells how far it is scaled now
+            float layoutFactor = firstTime ? fontWant : dpi / 96f / (mainPage.ColumnStyles[0].Width / LabelW);
+            bool layout = Math.Abs(layoutFactor - 1f) >= 0.03f;
+            bool fonts = Math.Abs(fontWant / fontHave - 1f) >= 0.03f;
+            foreach (var kv in designFonts)
+                if (Math.Abs(kv.Key.Font.Size / (kv.Value * fontWant) - 1f) >= 0.03f) fonts = true;
+            if (!layout && !fonts) return false;
+            Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "window scaling: system dpi {0}, screen dpi {1}, fonts at {2:0.00} want {3:0.00}, layout by {4:0.00}",
+                systemDpi, dpi, fontHave, fontWant, layout ? layoutFactor : 1f));
+
+            SuspendLayout();
+            try
+            {
+                if (fonts)
+                {
+                    Font = new Font(Font.FontFamily, BaseFontSize * fontWant, Font.Style);
+                    foreach (var kv in designFonts)
+                        kv.Key.Font = new Font(kv.Key.Font.FontFamily, kv.Value * fontWant, kv.Key.Font.Style);
+                }
+                if (layout) ScaleLayout(layoutFactor, all);
+            }
+            finally { ResumeLayout(true); }
+            return true;
+        }
+
+        /// <summary>
+        /// Buttons and button rows that size themselves only ever grow (AutoSizeMode.GrowOnly). When WinForms shrinks
+        /// the layout on a move to a screen with less scaling while the fonts are still big, they keep the big size.
+        /// Set them back to where they start (a button's default 75 × 23, scaled) and let them grow to their text again.
+        /// </summary>
+        void ShrinkAutoSized()
+        {
+            float k = mainPage.ColumnStyles[0].Width / LabelW;     // how far the layout is scaled now
+            var all = AllControls();
+            SuspendLayout();
+            try
+            {
+                for (int i = all.Count - 1; i >= 0; i--)    // children before their parents
+                {
+                    Control c = all[i];
+                    if (!c.AutoSize || c.Dock != DockStyle.None) continue;
+                    if (c is Button) c.Size = new Size((int)Math.Round(75 * k), (int)Math.Round(23 * k));
+                    else if (c is Panel p && p.AutoSizeMode == AutoSizeMode.GrowOnly) c.Size = new Size(1, 1);
+                }
+            }
+            finally { ResumeLayout(true); }
+        }
+
+        List<Control> AllControls()
+        {
             var all = new List<Control>();
-            var own = new List<Control>();
             var stack = new Stack<Control>();
             stack.Push(this);
             while (stack.Count > 0)
-            {
-                Control c = stack.Pop();
-                foreach (Control child in c.Controls)
+                foreach (Control child in stack.Pop().Controls)
                 {
                     all.Add(child);
-                    if (!ReferenceEquals(child.Font, c.Font)) own.Add(child);
                     stack.Push(child);
                 }
-            }
+            return all;
+        }
+
+        /// <summary>
+        /// Sizes, fixed columns (ScalingTable), margins, paddings and wrap widths by <paramref name="factor"/>.
+        /// .NET's Scale() does margins and the rest itself, mono's does not: whatever Scale() left as it was is done here.
+        /// </summary>
+        void ScaleLayout(float factor, List<Control> all)
+        {
             var margins = new Padding[all.Count];
             var paddings = new Padding[all.Count];
             var maxSizes = new Size[all.Count];
@@ -510,24 +578,24 @@ namespace ShRePlay
                 maxSizes[i] = all[i].MaximumSize;
             }
             Padding formPadding = Padding;
-            SuspendLayout();
-            try
+            Scale(new SizeF(factor, factor));
+            for (int i = 0; i < all.Count; i++)
             {
-                Scale(new SizeF(factor, factor));       // sizes, fixed columns (ScalingTable) and, in .NET, margins etc.
-                Font = new Font(Font.FontFamily, Font.Size * factor, Font.Style);
-                foreach (Control c in own)
-                    c.Font = new Font(c.Font.FontFamily, c.Font.Size * factor, c.Font.Style);
-                for (int i = 0; i < all.Count; i++)
-                {
-                    Control c = all[i];
-                    if (c.Margin == margins[i] && margins[i] != Padding.Empty) c.Margin = ScalePadding(margins[i], factor);
-                    if (c.Padding == paddings[i] && paddings[i] != Padding.Empty) c.Padding = ScalePadding(paddings[i], factor);
-                    if (c.MaximumSize == maxSizes[i] && maxSizes[i] != Size.Empty)
-                        c.MaximumSize = new Size((int)Math.Round(maxSizes[i].Width * factor), (int)Math.Round(maxSizes[i].Height * factor));
-                }
-                if (Padding == formPadding) Padding = ScalePadding(formPadding, factor);
+                Control c = all[i];
+                if (c.Margin == margins[i] && margins[i] != Padding.Empty) c.Margin = ScalePadding(margins[i], factor);
+                if (c.Padding == paddings[i] && paddings[i] != Padding.Empty) c.Padding = ScalePadding(paddings[i], factor);
+                if (c.MaximumSize == maxSizes[i] && maxSizes[i] != Size.Empty)
+                    c.MaximumSize = new Size((int)Math.Round(maxSizes[i].Width * factor), (int)Math.Round(maxSizes[i].Height * factor));
             }
-            finally { ResumeLayout(true); }
+            if (Padding == formPadding) Padding = ScalePadding(formPadding, factor);
+        }
+
+        /// <summary>The window got onto a screen with other scaling (WM_DPICHANGED), after WinForms did its part.</summary>
+        void ScreenDpiChanged()
+        {
+            MatchWindowDpi(false);
+            UpdateBugIcon();
+            FitToScreen(false);
         }
 
         protected override void WndProc(ref Message m)
@@ -542,7 +610,7 @@ namespace ShRePlay
             }
             base.WndProc(ref m);
             if (m.Msg == 0x02E0 /* WM_DPICHANGED: moved to a screen with other scaling */ && IsHandleCreated)
-                BeginInvoke((Action)(() => { MatchWindowDpi(); UpdateBugIcon(); FitToScreen(false); }));
+                BeginInvoke((Action)ScreenDpiChanged);
         }
 
         /// <summary>
