@@ -929,7 +929,8 @@ namespace ShRePlay
         void FitToScreen(bool center, Func<Size, Point> place)
         {
             // layout held while dragged: measured against a page area that is not laid out, it would grow each pass
-            if (!IsHandleCreated || fitting || layoutHeld) return;
+            // minimized: no client area to measure (app.log had a fit with client=0x0)
+            if (!IsHandleCreated || fitting || layoutHeld || WindowState == FormWindowState.Minimized) return;
             fitting = true;
             try
             {
@@ -966,6 +967,17 @@ namespace ShRePlay
                     int addH = Math.Max(0, Math.Min(needH - scroller.Height, maxH - ClientSize.Height));
                     if (addW == 0 && addH == 0) break;
                     SetWindowSize(new Size(Width + addW, Height + addH), place);
+                }
+
+                // WinForms (.NET Framework) allows for the scroll bar width of the system DPI (17 px), not of this
+                // screen (26 px at 150 %): once both bars were shown on a page that then fits exactly, it kept them
+                // (app.log on the author's PC: bars=V/H with the page and its box the same size). Off and on again
+                // works it out afresh; only when the page does not scroll anyway, so no scroll position is lost.
+                bool pageFits = fixedH + (onSettings ? moreSize.Height : mainSize.Height) <= maxH;
+                if (pageFits && (scroller.VerticalScroll.Visible || scroller.HorizontalScroll.Visible))
+                {
+                    scroller.AutoScroll = false;
+                    scroller.AutoScroll = true;
                 }
 
                 if (inMoveLoop) { }     // being dragged: the size may change, the place is the user's
