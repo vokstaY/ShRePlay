@@ -23,7 +23,7 @@ namespace ShRePlay
     internal sealed class SettingsForm : Form, IMessageFilter
     {
         // column widths at 100 % (scaled with the screen): labels | boxes and hints
-        const int LabelW = 170, FieldW = 520, FullW = LabelW + FieldW;
+        const int LabelW = 160, FieldW = 450, FullW = LabelW + FieldW;
         const float BaseFontSize = 9.5f;
         readonly int systemDpi;
 
@@ -635,7 +635,7 @@ namespace ShRePlay
         /// the contents without moving the window: moving it while it is dragged across two screens made it jump
         /// between them and scale back and forth.
         /// </summary>
-        void ScreenDpiChanged(int dpi, Rectangle? suggested)
+        void ScreenDpiChanged(int dpi, Rectangle? suggested, Rectangle? keepOn = null)
         {
             var watch = Stopwatch.StartNew();
             // nothing is painted until the window is done: otherwise every half-scaled step shows up while it is dragged
@@ -646,8 +646,12 @@ namespace ShRePlay
             {
                 ApplyDpi(dpi);
                 if (suggested.HasValue) Location = suggested.Value.Location;    // the size comes from the contents
+                Rectangle area = keepOn ?? Screen.FromControl(this).WorkingArea;
+                KeepInside(area);
                 UpdateBugIcon();
                 FitToScreen(false);
+                // wholly on one screen: a window left across two could flip between their scalings as it resizes
+                KeepInside(area);
             }
             finally
             {
@@ -661,6 +665,26 @@ namespace ShRePlay
         }
 
         bool rescaling;     // ScreenDpiChanged fits the window itself at the end
+
+        void KeepInside(Rectangle area)
+        {
+            int x = Math.Max(area.Left, Math.Min(Left, area.Right - Width));
+            int y = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
+            if (x != Left || y != Top) Location = new Point(x, y);
+        }
+
+        /// <summary>
+        /// The window was let go after being dragged. If it got onto a screen with other scaling on the way, it is
+        /// scaled now, once, and placed wholly on the screen with the pointer. Scaling while it was dragged made it jump:
+        /// a window that grows around the pointer reaches back over the edge, Windows gives it the other screen's
+        /// scaling again, it shrinks, and so on (worst towards a screen with more scaling).
+        /// </summary>
+        void DragEnded()
+        {
+            int dpi = WindowDpi();
+            if (dpi != appliedDpi) ScreenDpiChanged(dpi, null, Screen.FromPoint(Cursor.Position).WorkingArea);
+            else FitToScreen(false);
+        }
 
         static void SetRedraw(Control c, bool on)
         {
@@ -691,9 +715,12 @@ namespace ShRePlay
                 // not passed to WinForms (its own rescaling is what went wrong), only to Windows' default handling;
                 // this window scales itself
                 DefWndProc(ref m);
-                int dpi = (int)((long)m.WParam & 0xFFFF);
-                var r = (RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(RECT));
-                ScreenDpiChanged(dpi, Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom));
+                if (!inMoveLoop)    // while it is dragged, nothing changes until it is let go (DragEnded)
+                {
+                    int dpi = (int)((long)m.WParam & 0xFFFF);
+                    var r = (RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(RECT));
+                    ScreenDpiChanged(dpi, Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom));
+                }
                 m.Result = IntPtr.Zero;
                 return;
             }
@@ -702,7 +729,7 @@ namespace ShRePlay
             if (m.Msg == WM_EXITSIZEMOVE)
             {
                 inMoveLoop = false;
-                if (IsHandleCreated) FitToScreen(false);    // now it may be pulled back onto the screen
+                if (IsHandleCreated) DragEnded();
             }
         }
 
