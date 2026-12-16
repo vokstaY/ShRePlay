@@ -72,11 +72,15 @@ static class UiShot
         string move = Environment.GetEnvironmentVariable("SHREPLAY_TEST_MOVE");
         if (!string.IsNullOrEmpty(move) && f is SettingsForm)
         {
+            // several moves, comma separated, 0.6 s apart: "1.0:double,1.5:double,1.0:double"
+            var steps = new System.Collections.Generic.Queue<string>(move.Split(','));
             var mt = new Timer { Interval = 2500 };
             mt.Tick += (o, e) =>
             {
-                mt.Stop();
-                string[] parts = move.Split(':');
+                mt.Interval = 600;
+                string step = steps.Dequeue();
+                if (steps.Count == 0) mt.Stop();
+                string[] parts = step.Split(':');
                 float to = float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
                 float k = to / Ui.Scale(f);
                 Ui.TestScale = to;
@@ -108,7 +112,7 @@ static class UiShot
                     }
                     f.ResumeLayout(true);
                 }
-                sf.GetMethod("ScreenDpiChanged", flags).Invoke(f, null);
+                sf.GetMethod("ScreenDpiChanged", flags).Invoke(f, new object[] { (int)Math.Round(96 * to), null });
             };
             mt.Start();
         }
