@@ -115,7 +115,7 @@ namespace ShRePlay
             pauseItem = new ToolStripMenuItem("", null, (s, e) => TogglePause()) { Visible = false };
             saveItem.Font = new Font(saveItem.Font, FontStyle.Bold);
             openItem = new ToolStripMenuItem("", null, (s, e) => OpenClips());
-            settingsItem = new ToolStripMenuItem("", null, (s, e) => ShowSettings());
+            settingsItem = new ToolStripMenuItem("", null, (s, e) => ShowSettings(true));
             reportItem = new ToolStripMenuItem("", null, (s, e) => ShowReport(null));
             aboutItem = new ToolStripMenuItem("", null, (s, e) => ShowAbout());
             exitItem = new ToolStripMenuItem("", null, (s, e) => Exit());
@@ -391,15 +391,20 @@ namespace ShRePlay
 
         // ---------- settings ----------
 
-        public void ShowSettings()
+        /// <summary>
+        /// Opens the window (or brings it to the front). "Settings…" in the tray menu opens it on the settings page;
+        /// a click on the icon and the hotkey open it as it was, on the main page if it was closed.
+        /// </summary>
+        public void ShowSettings(bool settingsPage = false)
         {
             if (exiting) return;
             if (settingsForm == null || settingsForm.IsDisposed)
             {
-                settingsForm = new SettingsForm(this);
+                settingsForm = new SettingsForm(this, settingsPage);
                 settingsForm.FormClosed += (s, e) => { settingsForm = null; ResumeHotkey(); };
                 settingsForm.Show();
             }
+            else if (settingsPage) settingsForm.ShowPage(true);
             if (settingsForm.WindowState == FormWindowState.Minimized) settingsForm.WindowState = FormWindowState.Normal;
             settingsForm.Activate();
             settingsForm.BringToFront();

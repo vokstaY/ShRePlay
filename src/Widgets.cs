@@ -10,9 +10,15 @@ namespace ShRePlay
 {
     internal static class Ui
     {
+        /// <summary>For tests/UiShot.cs only: pretend the window is on a screen with this scale (mono has one DPI).</summary>
+        internal static float TestScale = 0f;
+
         /// <summary>DPI scale of a control (1.0 at 100 %).</summary>
         public static float Scale(Control c)
         {
+            if (TestScale > 0) return TestScale;
+            int real = WindowDpi(c);
+            if (real > 0) return real / 96f;
             try { return DeviceDpi(c) / 96f; }
             catch (MissingMethodException)
             {
@@ -22,6 +28,39 @@ namespace ShRePlay
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static int DeviceDpi(Control c) { return c.DeviceDpi; }
+
+        static bool noWindowDpi;
+
+        /// <summary>
+        /// The DPI Windows gives the window right now (Windows 10 1607+), 0 if unknown. WinForms' DeviceDpi can lag:
+        /// a window made on one monitor and placed on another before it was shown kept the first one's DPI.
+        /// </summary>
+        public static int WindowDpi(Control c)
+        {
+            if (noWindowDpi || !c.IsHandleCreated) return 0;
+            try { return (int)Native.GetDpiForWindow(c.Handle); }
+            catch (EntryPointNotFoundException) { noWindowDpi = true; }     // older Windows, mono
+            catch (DllNotFoundException) { noWindowDpi = true; }
+            return 0;
+        }
+
+        static bool noMonitorDpi;
+
+        /// <summary>The DPI of the screen under a point (its scaling in Windows' settings), 0 if unknown.</summary>
+        public static int ScreenDpiAt(Point p)
+        {
+            if (TestScale > 0) return (int)Math.Round(96 * TestScale);
+            if (noMonitorDpi) return 0;
+            try
+            {
+                IntPtr mon = Native.MonitorFromPoint(new Native.POINT { X = p.X, Y = p.Y }, 2 /* MONITOR_DEFAULTTONEAREST */);
+                uint x, y;
+                if (mon != IntPtr.Zero && Native.GetDpiForMonitor(mon, 0 /* MDT_EFFECTIVE_DPI */, out x, out y) == 0) return (int)y;
+            }
+            catch (EntryPointNotFoundException) { noMonitorDpi = true; }    // older Windows, mono
+            catch (DllNotFoundException) { noMonitorDpi = true; }
+            return 0;
+        }
     }
 
     /// <summary>
@@ -287,6 +326,265 @@ namespace ShRePlay
 
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    }
+
+    /// <summary>
+    /// The big buttons of the main page (save a clip, record, pause, stop): an icon, a label and a smaller second line
+    /// (the hotkey, how long a clip is). Drawn here because a plain Button has one font and no room for a second line.
+    /// Everything is sized from the font, so it follows the screen's scaling like the text does.
+    /// </summary>
+    internal sealed class BigButton : Button
+    {
+        public enum Glyph { None, Clip, Record, Pause, Resume, Stop }
+
+        string sub = "";
+        Glyph glyph;
+        bool hover, pressed;
+
+        public BigButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                     | ControlStyles.ResizeRedraw, true);
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Cursor = Cursors.Hand;
+            UseMnemonic = false;
+            Font = new Font("Segoe UI Semibold", 12f);
+        }
+
+        /// <summary>Changes label, second line, icon and colours; repaints only when something changed (called every second).</summary>
+        public void Set(string text, string subText, Glyph icon, Color back, Color fore)
+        {
+            subText = subText ?? "";
+            if (Text == text && sub == subText && glyph == icon && BackColor == back && ForeColor == fore) return;
+            Text = text;
+            sub = subText;
+            glyph = icon;
+            BackColor = back;
+            ForeColor = fore;
+            AccessibleDescription = subText;
+            Invalidate();
+        }
+
+        public string SubText { get { return sub; } }
+
+        /// <summary>Icon above the text, for the narrow Pause and Stop: both look the same whatever fits.</summary>
+        public bool Stacked { get; set; }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; pressed = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressed = false; Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Color parentBack = Parent != null ? Parent.BackColor : Theme.Back;
+            g.Clear(parentBack);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            Color back = pressed ? Mix(BackColor, Color.Black, 0.12f) : hover ? Mix(BackColor, Color.White, 0.14f) : BackColor;
+            float unit = Font.Height;                       // everything below is sized from the font
+            float radius = unit * 0.3f;
+            var r = new RectangleF(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath path = Flags.Rounded(r, radius))
+            using (var b = new SolidBrush(back))
+                g.FillPath(b, path);
+            if (Focused && ShowFocusCues)
+            {
+                float w = Math.Max(1.5f, unit / 10f);
+                var fr = RectangleF.Inflate(r, -w * 1.5f, -w * 1.5f);
+                using (GraphicsPath path = Flags.Rounded(fr, Math.Max(1f, radius - w)))
+                using (var p = new Pen(Color.FromArgb(200, ForeColor), w))
+                    g.DrawPath(p, path);
+            }
+
+            // Wide: the icon left of two lines of text, the whole block centred. Narrow (Pause and Stop side by side):
+            // the icon above the text. Still too narrow: smaller text; no room left for the icon: no icon.
+            float pad = unit * 0.55f, gap = unit * 0.45f;
+            float icon = glyph == Glyph.None ? 0 : unit * 1.15f;
+            bool stacked = Stacked && icon > 0;
+            if (stacked) icon = unit * 0.9f;
+            Font main = Font;
+            Font small = new Font("Segoe UI", Font.SizeInPoints * 0.75f);
+            bool ownMain = false;
+            try
+            {
+                TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+                Size mainSize = TextRenderer.MeasureText(g, Text, main, Size.Empty, flags);
+                Size subSize = sub.Length > 0 ? TextRenderer.MeasureText(g, sub, small, Size.Empty, flags) : Size.Empty;
+                float avail = Width - 2 * pad;
+                if (icon > 0 && !stacked && icon + gap + Math.Max(mainSize.Width, subSize.Width) > avail)
+                {
+                    stacked = true;
+                    icon = unit * 0.9f;
+                }
+                for (float pt = main.SizeInPoints - 0.5f; Math.Max(mainSize.Width, subSize.Width) > avail && pt >= 8f; pt -= 0.5f)
+                {
+                    if (ownMain) main.Dispose();
+                    main = new Font(Font.FontFamily, pt, Font.Style);
+                    ownMain = true;
+                    small.Dispose();
+                    small = new Font("Segoe UI", pt * 0.75f);
+                    mainSize = TextRenderer.MeasureText(g, Text, main, Size.Empty, flags);
+                    subSize = sub.Length > 0 ? TextRenderer.MeasureText(g, sub, small, Size.Empty, flags) : Size.Empty;
+                }
+                float textH = mainSize.Height + (sub.Length > 0 ? subSize.Height : 0);
+                float stackGap = unit * 0.2f;
+                if (stacked && icon + stackGap + textH > Height - unit * 0.3f) icon = 0;
+
+                float x, y, textW;
+                TextFormatFlags align;
+                if (stacked || icon == 0)
+                {
+                    // everything centred in a column
+                    textW = avail;
+                    x = pad;
+                    float blockH = (icon > 0 ? icon + stackGap : 0) + textH;
+                    y = (Height - blockH) / 2f;
+                    if (icon > 0)
+                    {
+                        DrawGlyph(g, glyph, new RectangleF((Width - icon) / 2f, y, icon, icon), ForeColor);
+                        y += icon + stackGap;
+                    }
+                    align = TextFormatFlags.HorizontalCenter;
+                }
+                else
+                {
+                    textW = Math.Min(avail - icon - gap, Math.Max(mainSize.Width, subSize.Width));
+                    x = (Width - (icon + gap + textW)) / 2f;
+                    y = (Height - textH) / 2f;
+                    DrawGlyph(g, glyph, new RectangleF(x, (Height - icon) / 2f, icon, icon), ForeColor);
+                    x += icon + gap;
+                    align = TextFormatFlags.Left;
+                }
+                flags |= TextFormatFlags.EndEllipsis | align;
+                var mainRect = new Rectangle((int)Math.Round(x), (int)Math.Round(y), (int)Math.Ceiling(textW), mainSize.Height);
+                TextRenderer.DrawText(g, Text, main, mainRect, ForeColor, back, flags);
+                if (sub.Length > 0)
+                {
+                    var subRect = new Rectangle(mainRect.X, mainRect.Bottom, mainRect.Width, subSize.Height);
+                    TextRenderer.DrawText(g, sub, small, subRect, Mix(ForeColor, back, 0.28f), back, flags);
+                }
+            }
+            finally
+            {
+                if (ownMain) main.Dispose();
+                small.Dispose();
+            }
+        }
+
+        /// <summary>Replay arrow, red dot, pause bars, play triangle, stop square.</summary>
+        static void DrawGlyph(Graphics g, Glyph kind, RectangleF r, Color color)
+        {
+            float s = r.Width / 20f;
+            using (var b = new SolidBrush(color))
+            {
+                switch (kind)
+                {
+                    case Glyph.Clip:
+                        {
+                            // a clock face with an arrow going back round it: "the last minutes"
+                            float cx = r.X + 10.5f * s, cy = r.Y + 10f * s, rad = 7.5f * s;
+                            const float start = 205f;   // the arrow end, left of the centre; the arc runs clockwise from it
+                            using (var p = new Pen(color, 2f * s) { EndCap = LineCap.Round })
+                            {
+                                g.DrawArc(p, cx - rad, cy - rad, 2 * rad, 2 * rad, start + 8, 292);
+                                g.DrawLine(p, cx, cy, cx, cy - 4.6f * s);
+                                g.DrawLine(p, cx, cy, cx + 3.2f * s, cy + 2f * s);
+                            }
+                            // arrowhead at the start of the arc, pointing the other way round (back in time)
+                            double a = start * Math.PI / 180;
+                            float px = cx + rad * (float)Math.Cos(a), py = cy + rad * (float)Math.Sin(a);
+                            float dx = (float)Math.Sin(a), dy = -(float)Math.Cos(a);        // tangent, anticlockwise
+                            float nx = (float)Math.Cos(a), ny = (float)Math.Sin(a);         // outwards
+                            float len = 4.2f * s, half = 3.2f * s;
+                            g.FillPolygon(b, new[]
+                            {
+                                new PointF(px + dx * len, py + dy * len),
+                                new PointF(px + nx * half - dx * 1.2f * s, py + ny * half - dy * 1.2f * s),
+                                new PointF(px - nx * half - dx * 1.2f * s, py - ny * half - dy * 1.2f * s),
+                            });
+                        }
+                        break;
+                    case Glyph.Record:
+                        using (var red = new SolidBrush(Theme.RecordRed))
+                            g.FillEllipse(red, r.X + 3f * s, r.Y + 3f * s, 14f * s, 14f * s);
+                        using (var p = new Pen(Color.FromArgb(120, 255, 255, 255), 1.2f * s))
+                            g.DrawEllipse(p, r.X + 3f * s, r.Y + 3f * s, 14f * s, 14f * s);
+                        break;
+                    case Glyph.Pause:
+                        using (GraphicsPath a = Flags.Rounded(new RectangleF(r.X + 4.5f * s, r.Y + 3.5f * s, 4f * s, 13f * s), 1f * s))
+                        using (GraphicsPath c = Flags.Rounded(new RectangleF(r.X + 11.5f * s, r.Y + 3.5f * s, 4f * s, 13f * s), 1f * s))
+                        {
+                            g.FillPath(b, a);
+                            g.FillPath(b, c);
+                        }
+                        break;
+                    case Glyph.Resume:
+                        g.FillPolygon(b, new[] { new PointF(r.X + 5.5f * s, r.Y + 3f * s), new PointF(r.X + 17f * s, r.Y + 10f * s), new PointF(r.X + 5.5f * s, r.Y + 17f * s) });
+                        break;
+                    case Glyph.Stop:
+                        using (GraphicsPath sq = Flags.Rounded(new RectangleF(r.X + 4f * s, r.Y + 4f * s, 12f * s, 12f * s), 1.5f * s))
+                            g.FillPath(b, sq);
+                        break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Gear (settings) and arrow (back) for the top of the window, drawn for the screen's scaling.</summary>
+    internal static class NavIcons
+    {
+        public static Bitmap Gear(int size, Color color)
+        {
+            var bmp = new Bitmap(size, size);
+            float s = size / 20f, c = size / 2f;
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                // eight teeth around a ring
+                var pts = new List<PointF>();
+                float outer = 9.2f * s, inner = 6.9f * s;
+                for (int k = 0; k < 8; k++)
+                {
+                    double a = k * Math.PI / 4;
+                    foreach (var p in new[] { Tuple.Create(inner, -0.36), Tuple.Create(outer, -0.2), Tuple.Create(outer, 0.2), Tuple.Create(inner, 0.36) })
+                        pts.Add(new PointF(c + (float)(p.Item1 * Math.Cos(a + p.Item2)), c + (float)(p.Item1 * Math.Sin(a + p.Item2))));
+                }
+                using (var b = new SolidBrush(color))
+                    g.FillPolygon(b, pts.ToArray());
+                // the hole shows the button's colour, also when hovered
+                g.CompositingMode = CompositingMode.SourceCopy;
+                using (var cut = new SolidBrush(Color.Transparent))
+                    g.FillEllipse(cut, c - 3.1f * s, c - 3.1f * s, 6.2f * s, 6.2f * s);
+            }
+            return bmp;
+        }
+
+        public static Bitmap Back(int size, Color color)
+        {
+            var bmp = new Bitmap(size, size);
+            float s = size / 20f;
+            using (Graphics g = Graphics.FromImage(bmp))
+            using (var p = new Pen(color, Math.Max(1.5f, 2f * s)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawLine(p, 3.5f * s, 10f * s, 16.5f * s, 10f * s);
+                g.DrawLines(p, new[] { new PointF(9.5f * s, 4f * s), new PointF(3.5f * s, 10f * s), new PointF(9.5f * s, 16f * s) });
+            }
+            return bmp;
+        }
     }
 
     /// <summary>Dark look for context menus (tray menu, language menu).</summary>

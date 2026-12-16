@@ -7,6 +7,7 @@ using ShRePlay;
 
 static class UiShot
 {
+    static Padding ScalePad(Padding p, float k) { return new Padding((int)Math.Round(p.Left * k), (int)Math.Round(p.Top * k), (int)Math.Round(p.Right * k), (int)Math.Round(p.Bottom * k)); }
     static void SetF(object o, string n, object v) { o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(o, v); }
 
     [STAThread]
@@ -14,6 +15,11 @@ static class UiShot
     {
         Application.EnableVisualStyles();
         L.Set(args[0]);
+        Log.Init();     // "window fit" / "window scaling" lines go to $XDG_DATA_HOME/ShRePlay/logs/app.log
+        // SHREPLAY_TEST_SCALE=1.5: the window acts as if its screen had 150 % while Windows signed in at 100 %
+        float scale;
+        if (float.TryParse(Environment.GetEnvironmentVariable("SHREPLAY_TEST_SCALE") ?? "", System.Globalization.NumberStyles.Float,
+                           System.Globalization.CultureInfo.InvariantCulture, out scale)) Ui.TestScale = scale;
         Form f;
         if (args[1] == "pick") f = new LanguageForm("ru");
         else if (args[1] == "crash") f = new CrashOfferForm();
@@ -55,11 +61,61 @@ static class UiShot
                     typeof(ReportForm).GetMethod("ShowStatus", BindingFlags.NonPublic | BindingFlags.Instance)
                         .Invoke(f, new object[] { L.F("report.sent", BugReport.Email), Theme.Accent });
             }
-            else f = new SettingsForm(app);
+            else f = new SettingsForm(app, args.Length > 2 && args[2] == "page");   // "page": open on the settings page
         }
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(10, 10);
         f.Shown += (o, e) => f.Location = new Point(10, 10);    // forms that centre themselves in OnLoad (About)
+        // SHREPLAY_TEST_MOVE=1.0:double — 2.5 s after opening, act as if the window was dragged to a screen with that
+        // scaling: WinForms' own part ("none", "layout" = sizes only, "both" = sizes and fonts, "double" = fonts and
+        // sizes twice, as app.log showed on the author's PC), then what the window does on WM_DPICHANGED
+        string move = Environment.GetEnvironmentVariable("SHREPLAY_TEST_MOVE");
+        if (!string.IsNullOrEmpty(move) && f is SettingsForm)
+        {
+            // several moves, comma separated, 0.6 s apart: "1.0:double,1.5:double,1.0:double"
+            var steps = new System.Collections.Generic.Queue<string>(move.Split(','));
+            var mt = new Timer { Interval = 2500 };
+            mt.Tick += (o, e) =>
+            {
+                mt.Interval = 600;
+                string step = steps.Dequeue();
+                if (steps.Count == 0) mt.Stop();
+                string[] parts = step.Split(':');
+                float to = float.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
+                float k = to / Ui.Scale(f);
+                Ui.TestScale = to;
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+                Type sf = typeof(SettingsForm);
+                if (parts.Length > 1 && parts[1] != "none")
+                {
+                    var own = new System.Collections.Generic.List<Control>(
+                        ((System.Collections.Generic.Dictionary<Control, float>)sf.GetField("designFonts", flags).GetValue(f)).Keys);
+                    var all = (System.Collections.Generic.List<Control>)sf.GetMethod("AllControls", flags).Invoke(f, null);
+                    f.SuspendLayout();
+                    f.Size = new Size((int)(f.Width * k), (int)(f.Height * k));      // the rectangle Windows suggests
+                    // like .NET's Scale(): sizes, columns, margins, paddings, wrap widths ("double": twice, as seen on Windows)
+                    for (int n = parts[1] == "double" ? 2 : 1; n > 0; n--)
+                    {
+                        f.Scale(new SizeF(k, k));
+                        foreach (Control c in all)
+                        {
+                            c.Margin = ScalePad(c.Margin, k);
+                            c.Padding = ScalePad(c.Padding, k);
+                            if (c.MaximumSize != Size.Empty) c.MaximumSize = new Size((int)Math.Round(c.MaximumSize.Width * k), (int)Math.Round(c.MaximumSize.Height * k));
+                        }
+                        f.Padding = ScalePad(f.Padding, k);
+                    }
+                    if (parts[1] == "both" || parts[1] == "double")
+                    {
+                        f.Font = new Font(f.Font.FontFamily, f.Font.Size * k, f.Font.Style);
+                        foreach (Control c in own) c.Font = new Font(c.Font.FontFamily, c.Font.Size * k, c.Font.Style);
+                    }
+                    f.ResumeLayout(true);
+                }
+                sf.GetMethod("ScreenDpiChanged", flags).Invoke(f, new object[] { (int)Math.Round(96 * to), null, null, null });
+            };
+            mt.Start();
+        }
         var t = new Timer { Interval = 7000 };
         t.Tick += (o, e) => Application.Exit();
         t.Start();

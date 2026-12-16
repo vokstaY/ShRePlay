@@ -19,6 +19,9 @@ namespace ShRePlay
                 // settings window
                 { "settings.title", "ShRePlay — Einstellungen" },
                 { "settings.subtitle", "Clips der letzten Minuten und normale Bildschirmaufnahme" },
+                { "settings.page", "Einstellungen" },
+                { "back", "Zurück" },
+                { "clip.last", "letzte {0}" },
                 { "length", "Cliplänge" },
                 { "length.hint", "Wie viel der letzten Zeit in einen Clip kommt. Der nächste Clip beginnt dort, wo der vorige endete — ohne Wiederholungen." },
                 { "hotkey", "Clip speichern" },
@@ -28,8 +31,6 @@ namespace ShRePlay
                 { "hotkey.none", "Keine" },
                 { "hotkey.same", "{0} ist zwei Aktionen zugewiesen — jede braucht ihre eigene." },
                 { "hotkey.hint", "Klicke auf ein Feld und drücke dann die Tastenkombination. Rücktaste entfernt sie." },
-                { "btn.quick", "Schneller Clip" },
-                { "btn.rec", "Aufnehmen" },
                 { "btn.pause", "Pause" },
                 { "btn.resume", "Fortsetzen" },
                 { "btn.stop", "Stoppen" },
