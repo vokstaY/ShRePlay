@@ -84,6 +84,10 @@ namespace ShRePlay
                 { "describe", "Monitor {0} · {1}p {2} · 60 FPS" },
                 { "btn.save", "Speichern" },
                 { "btn.close", "Schließen" },
+                { "btn.saved", "Gespeichert ✓" },
+                { "unsaved.text", "Änderungen an den Einstellungen speichern?" },
+                { "btn.dontsave", "Nicht speichern" },
+                { "btn.cancel", "Abbrechen" },
                 { "btn.logs", "Protokolle" },
                 { "report.button", "Problem melden" },
 

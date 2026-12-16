@@ -61,6 +61,77 @@ namespace ShRePlay
             catch (DllNotFoundException) { noMonitorDpi = true; }
             return 0;
         }
+
+        /// <summary>
+        /// The mouse wheel over a value (a drop-down list, the clip length slider) scrolls the page instead of changing
+        /// the value: scrolling a long page, the pointer passes over them, and a monitor or codec changed unnoticed.
+        /// Scrolls the nearest scrolling container the way WinForms scrolls it over the rest of the page (Delta pixels);
+        /// nothing happens when the page fits. Marks the wheel as handled, so Windows' own list does not see it.
+        /// </summary>
+        public static void WheelToPage(Control c, MouseEventArgs e)
+        {
+            var handled = e as HandledMouseEventArgs;
+            if (handled != null) handled.Handled = true;
+            for (Control p = c.Parent; p != null; p = p.Parent)
+            {
+                var sc = p as ScrollableControl;
+                if (sc == null || !sc.AutoScroll || !sc.VerticalScroll.Visible) continue;
+                Point at = sc.AutoScrollPosition;       // negative while scrolled
+                sc.AutoScrollPosition = new Point(-at.X, Math.Max(0, -at.Y - e.Delta));
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A drop-down list the mouse wheel does not change: over a closed list the wheel scrolls the page (see
+    /// <see cref="Ui.WheelToPage"/>). A click, or the keyboard once it has the focus, picks as usual; an open list
+    /// scrolls with the wheel as usual.
+    /// </summary>
+    internal sealed class PageComboBox : ComboBox
+    {
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (DroppedDown) { base.OnMouseWheel(e); return; }
+            Ui.WheelToPage(this, e);
+        }
+    }
+
+    /// <summary>
+    /// A button whose text changes ("Save" / "Saved ✓") without changing its size: it is always as wide as the wider
+    /// of its two texts, so the buttons next to it do not jump.
+    /// </summary>
+    internal sealed class SteadyButton : Button
+    {
+        string other = "";
+
+        /// <summary>
+        /// Exactly as wide as it needs: a button that only grows (the default) would keep a wider width it once had,
+        /// and mono's preferred size of such a button already includes it. The wider text is never under 75 px anyway.
+        /// </summary>
+        public SteadyButton() { AutoSizeMode = AutoSizeMode.GrowAndShrink; }
+
+        /// <summary>The text it shows at other times.</summary>
+        public string OtherText
+        {
+            get { return other; }
+            set
+            {
+                value = value ?? "";
+                if (value == other) return;
+                other = value;
+                if (AutoSize && Parent != null) Parent.PerformLayout(this, "Text");
+            }
+        }
+
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            Size s = base.GetPreferredSize(proposedSize);
+            if (other.Length == 0) return s;
+            int extra = TextRenderer.MeasureText(other, Font).Width - TextRenderer.MeasureText(Text, Font).Width;
+            if (extra > 0) s.Width += extra;
+            return s;
+        }
     }
 
     /// <summary>
@@ -294,10 +365,11 @@ namespace ShRePlay
             Capture = false;
         }
 
+        /// <summary>The wheel scrolls the page, it does not change the length (the arrow keys and the mouse do).</summary>
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            Seconds = value + (e.Delta > 0 ? Step : -Step);
+            Ui.WheelToPage(this, e);
         }
 
         protected override bool IsInputKey(Keys keyData)
@@ -833,6 +905,85 @@ namespace ShRePlay
             }
             color = Theme.Starting;
             return L.F("gpu.old", nv.Name, nv.NvidiaDriverText, MinDriver / 100);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Native.UseDarkTitleBar(Handle);
+        }
+    }
+
+    /// <summary>
+    /// Closing the ShRePlay window with changes that were not saved: Save / Don't save / Cancel.
+    /// "Save" no longer closes the window, so "Close" must not drop a change without a word.
+    /// </summary>
+    internal sealed class SaveChangesForm : Form
+    {
+        readonly Button save;
+
+        public SaveChangesForm()
+        {
+            Text = "ShRePlay";
+            Icon = TrayApp.AppIcon;
+            BackColor = Theme.Back;
+            ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 10f);
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Padding = new Padding(24, 18, 24, 20);
+
+            var panel = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
+            panel.Controls.Add(new Label
+            {
+                Text = L.T("unsaved.text"),
+                AutoSize = true,
+                MaximumSize = new Size(400, 0),
+                Font = new Font("Segoe UI Semibold", 11.5f),
+                Margin = new Padding(0, 0, 0, 16),
+            });
+            var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            save = Make(L.T("btn.save"), true, DialogResult.Yes);
+            Button dontSave = Make(L.T("btn.dontsave"), false, DialogResult.No);
+            Button cancel = Make(L.T("btn.cancel"), false, DialogResult.Cancel);
+            cancel.Margin = new Padding(0);
+            buttons.Controls.AddRange(new Control[] { save, dontSave, cancel });
+            panel.Controls.Add(buttons);
+            panel.Location = new Point(Padding.Left, Padding.Top);   // a plain Form does not move its children by Padding
+            Controls.Add(panel);
+            AcceptButton = save;
+            CancelButton = cancel;
+        }
+
+        static Button Make(string text, bool primary, DialogResult result)
+        {
+            var b = new Button
+            {
+                Text = text,
+                AutoSize = true,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = primary ? Theme.Accent : Theme.Input,
+                ForeColor = primary ? Color.Black : Theme.Text,
+                Padding = new Padding(12, 3, 12, 3),
+                Margin = new Padding(0, 0, 8, 0),
+                Cursor = Cursors.Hand,
+                DialogResult = result,
+            };
+            b.FlatAppearance.BorderSize = 0;
+            return b;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            save.Focus();
         }
 
         protected override void OnHandleCreated(EventArgs e)
