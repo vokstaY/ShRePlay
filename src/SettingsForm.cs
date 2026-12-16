@@ -531,7 +531,11 @@ namespace ShRePlay
                         dpi, appliedDpi, systemDpi, DeviceDpiSafe(), k, f));
                 appliedDpi = dpi;
 
+                // every container waits until everything is set: one layout pass instead of hundreds
+                // (each font, margin and size change would lay out its table again)
+                var containers = all.FindAll(c => c.Controls.Count > 0);
                 SuspendLayout();
+                foreach (Control c in containers) c.SuspendLayout();
                 try
                 {
                     Font = new Font(Font.FontFamily, BaseFontSize * f, Font.Style);
@@ -566,9 +570,13 @@ namespace ShRePlay
                                 if (cols[i] > 0) t.ColumnStyles[i].Width = cols[i] * k;
                     }
                     Padding = ScalePadding(designPadding, k);
+                    ShrinkAutoSized(all, k);
                 }
-                finally { ResumeLayout(true); }
-                ShrinkAutoSized();
+                finally
+                {
+                    for (int i = containers.Count - 1; i >= 0; i--) containers[i].ResumeLayout(true);   // inner first
+                    ResumeLayout(true);
+                }
             }
             catch (Exception ex) { Log.Error("window scaling", ex); }      // never lose the window over this
         }
@@ -596,22 +604,15 @@ namespace ShRePlay
         /// the layout on a move to a screen with less scaling while the fonts are still big, they keep the big size.
         /// Set them back to where they start (a button's default 75 × 23, scaled) and let them grow to their text again.
         /// </summary>
-        void ShrinkAutoSized()
+        static void ShrinkAutoSized(List<Control> all, float k)
         {
-            float k = Math.Max(1, appliedDpi) / 96f;
-            var all = AllControls();
-            SuspendLayout();
-            try
+            for (int i = all.Count - 1; i >= 0; i--)    // children before their parents
             {
-                for (int i = all.Count - 1; i >= 0; i--)    // children before their parents
-                {
-                    Control c = all[i];
-                    if (!c.AutoSize || c.Dock != DockStyle.None) continue;
-                    if (c is Button) c.Size = new Size((int)Math.Round(75 * k), (int)Math.Round(23 * k));
-                    else if (c is Panel p && p.AutoSizeMode == AutoSizeMode.GrowOnly) c.Size = new Size(1, 1);
-                }
+                Control c = all[i];
+                if (!c.AutoSize || c.Dock != DockStyle.None) continue;
+                if (c is Button) c.Size = new Size((int)Math.Round(75 * k), (int)Math.Round(23 * k));
+                else if (c is Panel p && p.AutoSizeMode == AutoSizeMode.GrowOnly) c.Size = new Size(1, 1);
             }
-            finally { ResumeLayout(true); }
         }
 
         List<Control> AllControls()
@@ -636,10 +637,37 @@ namespace ShRePlay
         /// </summary>
         void ScreenDpiChanged(int dpi, Rectangle? suggested)
         {
-            ApplyDpi(dpi);
-            if (suggested.HasValue) Bounds = suggested.Value;
-            UpdateBugIcon();
-            FitToScreen(false);
+            var watch = Stopwatch.StartNew();
+            // nothing is painted until the window is done: otherwise every half-scaled step shows up while it is dragged
+            Control[] parts = { top, scroller, footer };
+            foreach (Control c in parts) SetRedraw(c, false);
+            rescaling = true;
+            try
+            {
+                ApplyDpi(dpi);
+                if (suggested.HasValue) Location = suggested.Value.Location;    // the size comes from the contents
+                UpdateBugIcon();
+                FitToScreen(false);
+            }
+            finally
+            {
+                rescaling = false;
+                foreach (Control c in parts) SetRedraw(c, true);
+                try { Native.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400); }  // INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW|FRAME
+                catch (EntryPointNotFoundException) { Refresh(); }
+                catch (DllNotFoundException) { Refresh(); }
+            }
+            Log.Info("window rescaled for dpi " + dpi + " in " + watch.ElapsedMilliseconds + " ms");
+        }
+
+        bool rescaling;     // ScreenDpiChanged fits the window itself at the end
+
+        static void SetRedraw(Control c, bool on)
+        {
+            if (!c.IsHandleCreated) return;
+            try { Native.SendMessage(c.Handle, 0x000B /* WM_SETREDRAW */, (IntPtr)(on ? 1 : 0), IntPtr.Zero); }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
         }
 
         bool inMoveLoop;    // the user is dragging the window: never move it from code then
@@ -711,7 +739,7 @@ namespace ShRePlay
         /// <summary>Fits the window again once the layout has settled: sizes can still change after it is shown.</summary>
         void QueueFit()
         {
-            if (fitting || fitQueued || !IsHandleCreated || IsDisposed) return;
+            if (fitting || fitQueued || rescaling || !IsHandleCreated || IsDisposed) return;
             fitQueued = true;
             BeginInvoke((Action)(() => { fitQueued = false; if (!IsDisposed) FitToScreen(false); }));
         }
