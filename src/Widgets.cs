@@ -10,9 +10,13 @@ namespace ShRePlay
 {
     internal static class Ui
     {
+        /// <summary>For tests/UiShot.cs only: pretend the window is on a screen with this scale (mono has one DPI).</summary>
+        internal static float TestScale = 0f;
+
         /// <summary>DPI scale of a control (1.0 at 100 %).</summary>
         public static float Scale(Control c)
         {
+            if (TestScale > 0) return TestScale;
             try { return DeviceDpi(c) / 96f; }
             catch (MissingMethodException)
             {

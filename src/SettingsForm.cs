@@ -24,6 +24,8 @@ namespace ShRePlay
     {
         // column widths at 100 % (scaled with the screen): labels | boxes and hints
         const int LabelW = 170, FieldW = 520, FullW = LabelW + FieldW;
+        const float BaseFontSize = 9.5f;
+        readonly int systemDpi;
 
         readonly TrayApp app;
         readonly LengthSlider length = new LengthSlider();
@@ -93,12 +95,13 @@ namespace ShRePlay
             Icon = TrayApp.AppIcon;
             BackColor = Theme.Back;
             ForeColor = Theme.Text;
-            Font = new Font("Segoe UI", 9.5f);
+            Font = new Font("Segoe UI", BaseFontSize);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96f, 96f);
+            systemDpi = (int)Math.Round(CurrentAutoScaleDimensions.Height);   // what WinForms scales the window for
             Padding = new Padding(20, 10, 6, 14);
 
             // top: [← back] title [⚙ settings]; stays put while the page below scrolls
@@ -179,7 +182,6 @@ namespace ShRePlay
             // clip length: slider + value
             length.Width = FieldW - 130;    // room for "2 min 30 sec" next to it
             length.BackColor = Theme.Back;
-            length.Font = Font;
             length.Margin = new Padding(0, 4, 0, 0);
             length.ValueChanged += (s, e) => { lengthValue.Text = L.Duration(length.Seconds); UpdateHints(); };
             lengthValue.Font = new Font("Segoe UI Semibold", 10f);
@@ -425,6 +427,7 @@ namespace ShRePlay
             report.Size = about.Size = new Size(logs.Height + (int)Math.Round(4 * k), logs.Height);
             if (old != null) old.Dispose();
             if (oldInfo != null) oldInfo.Dispose();
+            UpdateFlag();
             // gear and back arrow at the top: a bit bigger, they are what you look for to move between pages
             Image oldGear = gear.Image, oldBack = back.Image;
             int nav = (int)Math.Round(20 * k);
@@ -435,11 +438,96 @@ namespace ShRePlay
             if (oldBack != null) oldBack.Dispose();
         }
 
+        static Padding ScalePadding(Padding p, float f)
+        {
+            return new Padding((int)Math.Round(p.Left * f), (int)Math.Round(p.Top * f), (int)Math.Round(p.Right * f), (int)Math.Round(p.Bottom * f));
+        }
+
+        /// <summary>The flag on the language button, drawn for the screen's scaling like the other icons.</summary>
+        void UpdateFlag()
+        {
+            Image old = language.Image;
+            float k = Ui.Scale(this);
+            language.Image = Flags.Make(L.Code, (int)Math.Round(22 * k), (int)Math.Round(15 * k));
+            if (old != null) old.Dispose();
+        }
+
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            MatchWindowDpi();
             UpdateBugIcon();
             FitToScreen(true);
+        }
+
+        /// <summary>
+        /// WinForms scales the window for the scaling Windows had at sign-in (the "system DPI"). When the screen the
+        /// window is on has another one (scaling changed without signing out, or a second monitor with other
+        /// scaling), the title bar comes out at 150 % and everything inside at 100 %, too small and with scroll bars.
+        /// Then scale the inside ourselves: sizes, margins, columns and every font. Measured against the font size
+        /// it already has, so it never scales twice (also after WinForms handled a change of screen itself).
+        /// </summary>
+        void MatchWindowDpi()
+        {
+            try { MatchWindowDpiCore(); }
+            catch (Exception ex) { Log.Error("window scaling", ex); }      // never lose the window over this
+        }
+
+        void MatchWindowDpiCore()
+        {
+            if (systemDpi <= 0) return;
+            int dpi = (int)Math.Round(96 * Ui.Scale(this));
+            float have = Font.SizeInPoints / BaseFontSize;        // how far the fonts are scaled already
+            float want = dpi / (float)systemDpi;                   // fonts in points are drawn at the system DPI
+            float factor = want / have;
+            if (Math.Abs(factor - 1f) < 0.03f) return;
+            Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "window scaling: system dpi {0}, screen dpi {1}, fonts at {2:0.00}, scaling by {3:0.00}", systemDpi, dpi, have, factor));
+
+            // controls with a font of their own (not the window's) need theirs scaled too; margins, paddings and wrap
+            // widths are noted so anything Scale() leaves as it was (it differs between .NET versions) is scaled here
+            var all = new List<Control>();
+            var own = new List<Control>();
+            var stack = new Stack<Control>();
+            stack.Push(this);
+            while (stack.Count > 0)
+            {
+                Control c = stack.Pop();
+                foreach (Control child in c.Controls)
+                {
+                    all.Add(child);
+                    if (!ReferenceEquals(child.Font, c.Font)) own.Add(child);
+                    stack.Push(child);
+                }
+            }
+            var margins = new Padding[all.Count];
+            var paddings = new Padding[all.Count];
+            var maxSizes = new Size[all.Count];
+            for (int i = 0; i < all.Count; i++)
+            {
+                margins[i] = all[i].Margin;
+                paddings[i] = all[i].Padding;
+                maxSizes[i] = all[i].MaximumSize;
+            }
+            Padding formPadding = Padding;
+            SuspendLayout();
+            try
+            {
+                Scale(new SizeF(factor, factor));       // sizes, fixed columns (ScalingTable) and, in .NET, margins etc.
+                Font = new Font(Font.FontFamily, Font.Size * factor, Font.Style);
+                foreach (Control c in own)
+                    c.Font = new Font(c.Font.FontFamily, c.Font.Size * factor, c.Font.Style);
+                for (int i = 0; i < all.Count; i++)
+                {
+                    Control c = all[i];
+                    if (c.Margin == margins[i] && margins[i] != Padding.Empty) c.Margin = ScalePadding(margins[i], factor);
+                    if (c.Padding == paddings[i] && paddings[i] != Padding.Empty) c.Padding = ScalePadding(paddings[i], factor);
+                    if (c.MaximumSize == maxSizes[i] && maxSizes[i] != Size.Empty)
+                        c.MaximumSize = new Size((int)Math.Round(maxSizes[i].Width * factor), (int)Math.Round(maxSizes[i].Height * factor));
+                }
+                if (Padding == formPadding) Padding = ScalePadding(formPadding, factor);
+            }
+            finally { ResumeLayout(true); }
         }
 
         protected override void WndProc(ref Message m)
@@ -454,7 +542,7 @@ namespace ShRePlay
             }
             base.WndProc(ref m);
             if (m.Msg == 0x02E0 /* WM_DPICHANGED: moved to a screen with other scaling */ && IsHandleCreated)
-                BeginInvoke((Action)(() => { UpdateBugIcon(); FitToScreen(false); }));
+                BeginInvoke((Action)(() => { MatchWindowDpi(); UpdateBugIcon(); FitToScreen(false); }));
         }
 
         /// <summary>
@@ -654,9 +742,7 @@ namespace ShRePlay
             tips.SetToolTip(about, L.T("about"));
             about.AccessibleName = L.T("about");
             language.Text = " " + L.Names[L.Index];
-            Image old = language.Image;
-            language.Image = Flags.Make(L.Code, 22, 15);
-            if (old != null) old.Dispose();
+            UpdateFlag();
             foreach (ToolStripMenuItem item in languageMenu.Items) item.Checked = (string)item.Tag == L.Code;
 
             // monitor names contain "Monitor"/"(main)" too

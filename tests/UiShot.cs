@@ -14,6 +14,11 @@ static class UiShot
     {
         Application.EnableVisualStyles();
         L.Set(args[0]);
+        Log.Init();     // "window fit" / "window scaling" lines go to $XDG_DATA_HOME/ShRePlay/logs/app.log
+        // SHREPLAY_TEST_SCALE=1.5: the window acts as if its screen had 150 % while Windows signed in at 100 %
+        float scale;
+        if (float.TryParse(Environment.GetEnvironmentVariable("SHREPLAY_TEST_SCALE") ?? "", System.Globalization.NumberStyles.Float,
+                           System.Globalization.CultureInfo.InvariantCulture, out scale)) Ui.TestScale = scale;
         Form f;
         if (args[1] == "pick") f = new LanguageForm("ru");
         else if (args[1] == "crash") f = new CrashOfferForm();
