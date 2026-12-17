@@ -48,6 +48,10 @@ namespace ShRePlay
         readonly ComboBox codec = MakeCombo();
         readonly ComboBox mic = MakeCombo();
         readonly Label micLabel = MakeLabel("", false), micHint = MakeLabel("", true);
+        // the same two choices on the settings page too, where people look for them: each pair always shows one choice
+        readonly ComboBox monitorSet = MakeCombo(), micSet = MakeCombo();
+        readonly Label monitorSetLabel = MakeLabel("", false), micSetLabel = MakeLabel("", false), micSetHint = MakeLabel("", true);
+        bool fillingPairs;      // both lists of a pair are being filled: do not copy the choice across halfway
         readonly TextBox folder = new TextBox();
         readonly TextBox tempFolder = new TextBox();
         readonly CheckBox autostart = new CheckBox();
@@ -92,9 +96,10 @@ namespace ShRePlay
 
         /// <summary>
         /// One window, two pages. The main page is for using ShRePlay: status, big buttons to save a clip and record,
-        /// what is recorded (monitor, microphone). The settings page (gear, top right) has what is set once; the arrow
-        /// top left comes back. Switching pages keeps unsaved changes; "Save" below applies both pages and leaves the window
-        /// open ("Saved ✓"); closing it with changes not saved asks first.
+        /// what is recorded (monitor, microphone). The settings page (gear, top right) has what is set once, and the monitor
+        /// and microphone again (two lists each, always showing the same choice); the arrow top left comes back.
+        /// Switching pages keeps unsaved changes; "Save" below applies both pages and leaves the window open ("Saved ✓");
+        /// closing it with changes not saved asks first.
         /// </summary>
         public SettingsForm(TrayApp app, bool openSettings = false)
         {
@@ -183,14 +188,18 @@ namespace ShRePlay
             openClips.Click += (s, e) => OpenFolder(app.CurrentSettings.EffectiveSaveFolder);   // where clips really go now
             AddFull(mainPage, openClips, openClips.Margin);
 
-            // what gets recorded: may change between sessions (another monitor, a headset), so it stays on the main page
-            monitor.Width = FieldW;
+            // what gets recorded: may change between sessions (another monitor, a headset), so it is on the main page;
+            // the settings page has it too (below), because that is where people look for it
+            monitor.Width = monitorSet.Width = FieldW;
             monitor.SelectedIndexChanged += (s, e) => UpdateHints();
             AddRow(mainPage, monitorLabel, monitor);
-            mic.Width = FieldW;
+            mic.Width = micSet.Width = FieldW;
             mic.SelectedIndexChanged += (s, e) => UpdateHints();
             AddRow(mainPage, micLabel, mic);
             AddRow(mainPage, null, micHint);
+            // what the window reads and saves is the main page's pair; a choice on the settings page goes there too
+            Pair(monitor, monitorSet);
+            Pair(mic, micSet);
 
             // ---------- settings page: set once ----------
             // clip length: slider + value
@@ -234,6 +243,9 @@ namespace ShRePlay
             AddFull(settingsPage, keys, new Padding(0));
             AddRow(settingsPage, null, hotkeyHint);
 
+            // what is recorded and how: monitor, resolution (its hint depends on the monitor), codec with the size per
+            // minute, microphone (the size hint says whether it is in)
+            AddRow(settingsPage, monitorSetLabel, monitorSet);
             foreach (int r in Settings.ResolutionChoices) resolution.Items.Add(r + "p");
             resolution.SelectedIndexChanged += (s, e) => UpdateHints();
             AddRow(settingsPage, resolutionLabel, resolution);
@@ -245,6 +257,8 @@ namespace ShRePlay
             codec.SelectedIndexChanged += (s, e) => UpdateHints();
             AddRow(settingsPage, codecLabel, codec);
             AddRow(settingsPage, null, sizeHint);
+            AddRow(settingsPage, micSetLabel, micSet);
+            AddRow(settingsPage, null, micSetHint);
 
             AddRow(settingsPage, folderLabel, folder);
             var folderButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4), WrapContents = false };
@@ -1075,11 +1089,11 @@ namespace ShRePlay
                 if (!hb.Focused) hb.SetHotkey(hb.Mods, hb.Key);     // "Нет" / "None" in the new language
             autostartStore.Text = L.T("autostart.store");
             hotkeyHint.Text = L.T("hotkey.hint");
-            monitorLabel.Text = L.T("monitor");
+            monitorLabel.Text = monitorSetLabel.Text = L.T("monitor");
             resolutionLabel.Text = L.T("resolution");
             codecLabel.Text = L.T("codec");
-            micLabel.Text = L.T("mic");
-            micHint.Text = L.T("mic.hint");
+            micLabel.Text = micSetLabel.Text = L.T("mic");
+            micHint.Text = micSetHint.Text = L.T("mic.hint");
             FillMics(SelectedMic());
             int ci = codec.SelectedIndex;
             codec.Items[0] = L.T("codec.h264");
@@ -1116,10 +1130,7 @@ namespace ShRePlay
             foreach (ToolStripMenuItem item in languageMenu.Items) item.Checked = (string)item.Tag == L.Code;
 
             // monitor names contain "Monitor"/"(main)" too
-            int mi = monitor.SelectedIndex;
-            monitor.Items.Clear();
-            foreach (var m in monitors) monitor.Items.Add(m);
-            if (mi >= 0 && mi < monitor.Items.Count) monitor.SelectedIndex = mi;
+            FillMonitors(monitor.SelectedIndex);
 
             UpdateHints();
             RefreshStatus();
@@ -1143,10 +1154,8 @@ namespace ShRePlay
             showHotkey.SetHotkey(s.ShowMods, s.ShowKey);
 
             monitors = Monitors.Enumerate();
-            monitor.Items.Clear();
-            foreach (var m in monitors) monitor.Items.Add(m);
             MonitorInfo picked = Monitors.Pick(monitors, s.MonitorDevice);
-            if (picked != null) monitor.SelectedItem = picked;
+            FillMonitors(picked != null ? monitors.IndexOf(picked) : -1);
 
             resolution.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.ResolutionChoices, s.Resolution));
             codec.SelectedIndex = s.IsHevc ? 1 : 0;
@@ -1218,7 +1227,7 @@ namespace ShRePlay
             public override string ToString() { return Text; }
         }
 
-        /// <summary>Windows default (with its name), every microphone, "no microphone".</summary>
+        /// <summary>Windows default (with its name), every microphone, "no microphone"; in both microphone lists.</summary>
         void FillMics(string selected)
         {
             if (selected == null) selected = "";
@@ -1226,26 +1235,62 @@ namespace ShRePlay
             List<AudioDevices.Device> devices = AudioDevices.Microphones(out defaultId);
             string defaultName = null;
             foreach (var d in devices) if (d.Id == defaultId) defaultName = d.Name;
-            mic.BeginUpdate();
-            mic.Items.Clear();
-            mic.Items.Add(new MicItem { Id = "", Text = defaultName != null ? L.F("mic.default", defaultName) : L.T("mic.default.none") });
-            MicItem pick = selected == "" ? (MicItem)mic.Items[0] : null;
+            var items = new List<object>();
+            items.Add(new MicItem { Id = "", Text = defaultName != null ? L.F("mic.default", defaultName) : L.T("mic.default.none") });
+            int pick = selected == "" ? 0 : -1;
             foreach (var d in devices)
             {
-                var item = new MicItem { Id = d.Id, Text = d.Name };
-                mic.Items.Add(item);
-                if (d.Id == selected) pick = item;
+                if (d.Id == selected) pick = items.Count;
+                items.Add(new MicItem { Id = d.Id, Text = d.Name });
             }
-            var none = new MicItem { Id = AudioPipeWriter.MicNone, Text = L.T("mic.none") };
-            mic.Items.Add(none);
-            if (selected == AudioPipeWriter.MicNone) pick = none;
-            if (pick == null)
+            if (selected == AudioPipeWriter.MicNone) pick = items.Count;
+            items.Add(new MicItem { Id = AudioPipeWriter.MicNone, Text = L.T("mic.none") });
+            if (pick < 0)
             {
-                pick = new MicItem { Id = selected, Text = L.T("mic.missing") };    // chosen one is unplugged
-                mic.Items.Insert(1, pick);
+                items.Insert(1, new MicItem { Id = selected, Text = L.T("mic.missing") });    // chosen one is unplugged
+                pick = 1;
             }
-            mic.SelectedItem = pick;
-            mic.EndUpdate();
+            FillPair(mic, micSet, items, pick);
+        }
+
+        /// <summary>The monitors in both monitor lists (again on a language change: names say "Monitor", "(main)").</summary>
+        void FillMonitors(int pick)
+        {
+            FillPair(monitor, monitorSet, monitors.ConvertAll(m => (object)m), pick);
+        }
+
+        /// <summary>
+        /// The same items in both lists of a pair, the same one chosen in each. Same objects in the same order, so
+        /// a choice can go across by its position.
+        /// </summary>
+        void FillPair(ComboBox main, ComboBox twin, List<object> items, int pick)
+        {
+            fillingPairs = true;
+            try
+            {
+                foreach (ComboBox box in new[] { main, twin })
+                {
+                    box.BeginUpdate();
+                    box.Items.Clear();
+                    box.Items.AddRange(items.ToArray());
+                    box.SelectedIndex = pick >= 0 && pick < items.Count ? pick : -1;
+                    box.EndUpdate();
+                }
+            }
+            finally { fillingPairs = false; }
+        }
+
+        /// <summary>A choice in either list of a pair shows in the other (the main page's list is the one that is read).</summary>
+        void Pair(ComboBox main, ComboBox twin)
+        {
+            main.SelectedIndexChanged += (s, e) => CopyChoice(main, twin);
+            twin.SelectedIndexChanged += (s, e) => CopyChoice(twin, main);
+        }
+
+        void CopyChoice(ComboBox from, ComboBox to)
+        {
+            if (fillingPairs || to.SelectedIndex == from.SelectedIndex) return;
+            to.SelectedIndex = from.SelectedIndex < to.Items.Count ? from.SelectedIndex : -1;
         }
 
         string SelectedMic()
