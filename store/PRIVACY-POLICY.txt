@@ -1,7 +1,8 @@
 Опубликуй этот текст по общедоступной ссылке (например, GitHub Gist, или Google Документ → Файл → Поделиться →
 Опубликовать в интернете) и вставь ссылку в Partner Center → Store listings → Privacy policy URL.
 Почта для связи и для отчётов об ошибках: shreplay.support@gmail.com. Копируй только английскую часть ниже линии.
-С версии 1.6.6 в тексте есть раздел "Problem reports": обнови опубликованный текст (gist) до выпуска 1.6.6 в Store.
+С версии 1.6.6 в тексте есть разделы "Pause when idle" и "Problem reports": обнови опубликованный текст (gist) до выпуска
+1.6.6 в Store.
 -----------------------------------------------------------------------------------------------------------
 
 ShRePlay — Privacy Policy
@@ -25,6 +26,12 @@ What the app does NOT do
 Microphone
 - The microphone is used only to add your voice to your own recordings. You can turn it off in the settings
   ("Microphone" → "No microphone") or in Windows Settings → Privacy & security → Microphone.
+
+Pause when idle (optional, off by default)
+- If you turn it on, ShRePlay checks a few times a second whether the mouse, keyboard or an Xbox-compatible gamepad
+  has been used and whether any sound is playing. It only notices that they were used, not which keys or buttons,
+  and only how loud the sound is, not what it is. It keeps nothing of it except a line in its local log when the
+  buffer pauses or goes on.
 
 Problem reports
 - If you use "Report a problem" (or accept the offer after the app crashed), ShRePlay prepares a text report on your

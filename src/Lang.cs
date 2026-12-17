@@ -92,6 +92,12 @@ namespace ShRePlay
             return gb.ToString(gb < 9.95 ? "0.0" : "0", c);
         }
 
+        /// <summary>Memory (RAM) in gigabytes as Windows counts it (1024³ bytes): 16 GB of RAM shows as 16, not 17.</summary>
+        public static string MemoryGigabytes(long bytes)
+        {
+            return Gigabytes((long)(bytes / 1.073741824));
+        }
+
         /// <summary>30 сек / 1 мин 30 сек, 30 sec / 1 min 30 sec, 30 s / 1 min 30 s.</summary>
         public static string Duration(int seconds)
         {
@@ -201,6 +207,40 @@ namespace ShRePlay
             { "temp.notice", new[] { "Папка для временных файлов {0} не работает: {1} Пока буфер в стандартной папке. ShRePlay попробует её снова при следующем запуске или после «Сохранить».",
                                      "The temporary files folder {0} isn't working: {1} For now the buffer is in the default folder. ShRePlay tries it again on the next start or after “Save”.",
                                      "La carpeta de archivos temporales {0} no funciona: {1} Por ahora el búfer está en la carpeta predeterminada. ShRePlay lo volverá a intentar en el próximo inicio o al pulsar «Guardar»." } },
+            // buffer in memory, pause when idle
+            { "ram", new[] { "Держать буфер в оперативной памяти (ОЗУ)", "Keep the buffer in memory (RAM)", "Guardar el búfer en la memoria (RAM)" } },
+            { "ram.hint", new[] { "Займёт ≈ {0} ГБ из {1} ГБ памяти, на диск пишутся только клипы и записи. Если памяти не хватает играм и программам, сними галочку.",
+                                  "Takes ≈ {0} GB of {1} GB of memory; only clips and recordings go to the disk. If games and programs are short of memory, untick this.",
+                                  "Ocupa ≈ {0} GB de {1} GB de memoria; al disco solo van clips y grabaciones. Si a los juegos y programas les falta memoria, desmárcalo." } },
+            { "ram.much", new[] { "Это больше четверти памяти: лучше укоротить клип или держать буфер на диске.",
+                                  "That is over a quarter of the memory: better shorten the clip or keep the buffer on the disk.",
+                                  "Es más de un cuarto de la memoria: mejor acorta el clip o deja el búfer en el disco." } },
+            { "ram.short", new[] { "буфер в ОЗУ", "buffer in RAM", "búfer en RAM" } },
+            { "ram.fallback", new[] { "Буфер перенесён на диск", "Buffer moved to the disk", "Búfer movido al disco" } },
+            { "ram.err.need", new[] { "Не хватает оперативной памяти: нужно ≈ {0} ГБ, свободно {1} ГБ.",
+                                      "Not enough free memory: ≈ {0} GB needed, {1} GB free.",
+                                      "No hay suficiente memoria libre: se necesitan ≈ {0} GB y hay {1} GB libres." } },
+            { "ram.err.low", new[] { "Свободной оперативной памяти осталось {0} ГБ.",
+                                     "Only {0} GB of memory is left free.",
+                                     "Solo quedan {0} GB de memoria libre." } },
+            { "ram.err.alloc", new[] { "Windows не дала памяти для буфера.", "Windows gave no memory for the buffer.", "Windows no dio memoria para el búfer." } },
+            { "ram.notice", new[] { "Буфер пока на диске, а не в ОЗУ. {0} ShRePlay попробует снова при следующем запуске или после «Сохранить».",
+                                    "For now the buffer is on the disk, not in RAM. {0} ShRePlay tries again on the next start or after “Save”.",
+                                    "Por ahora el búfer está en el disco, no en la RAM. {0} ShRePlay lo volverá a intentar en el próximo inicio o al pulsar «Guardar»." } },
+            { "idle", new[] { "Пауза при простое", "Pause when idle", "Pausa por inactividad" } },
+            { "idle.off", new[] { "Никогда", "Never", "Nunca" } },
+            { "idle.after", new[] { "Через {0} мин", "After {0} min", "Tras {0} min" } },
+            { "idle.hint", new[] { "Пока нет ни мыши, ни клавиатуры, ни геймпада, ни звука, буфер на паузе и сразу пишет дальше при любом из них. «Начать запись» не прерывается.",
+                                   "While there is no mouse, keyboard, gamepad or sound, the buffer is paused; it goes on at once when any is back. “Start recording” is never paused.",
+                                   "Sin ratón, teclado, mando ni sonido, el búfer se pausa y sigue en cuanto vuelve cualquiera. «Iniciar grabación» nunca se pausa." } },
+            { "status.idle", new[] { "●  Буфер на паузе: за компьютером никого нет",
+                                     "●  Buffer paused: nobody at the computer",
+                                     "●  Búfer en pausa: no hay nadie en el equipo" } },
+            { "tray.idle", new[] { "буфер на паузе (простой)", "buffer paused (idle)", "búfer en pausa (inactivo)" } },
+            { "toast.idle", new[] { "Буфер был на паузе", "The buffer was paused", "El búfer estaba en pausa" } },
+            { "toast.idle.d", new[] { "Компьютер простаивал, запись только что продолжилась",
+                                      "The computer was idle, recording has just started again",
+                                      "El equipo estaba inactivo, la grabación acaba de reanudarse" } },
             { "sound", new[] { "Звук для клипов и записи", "Sound for clips and recording", "Sonido para clips y grabación" } },
             { "sound.hint", new[] { "Слышно и в полноэкранной игре, где плашку не видно",
                                     "Handy in exclusive fullscreen, where the notice can't be shown",

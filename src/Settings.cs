@@ -14,6 +14,9 @@ namespace ShRePlay
         /// <summary>Clip length: 30 s to 10 min in 15 s steps (30 s steps up to 1.6.5, those values stay valid).</summary>
         public const int BufferMin = 30, BufferMax = 600, BufferStep = 15;
 
+        /// <summary>Pause the buffer after this many minutes without anyone at the computer; 0 = never.</summary>
+        public static readonly int[] IdleChoices = { 0, 5, 10, 20, 30 };
+
         public int BufferSeconds = 120;
         public uint HotkeyMods = Native.MOD_ALT;
         public uint HotkeyKey = 0x79;            // F10
@@ -34,6 +37,8 @@ namespace ShRePlay
         public string Language = "";            // ru / en / es, empty = not chosen yet
         public bool Sound = false;               // short click when a clip is saved
         public string Capture = "auto";          // auto (Windows Graphics Capture, falls back to desktop duplication), wgc, dda
+        public bool RamBuffer = false;           // keep the buffer pieces in memory instead of the temporary files folder
+        public int IdlePauseMinutes = 0;         // no input, gamepad or sound for this long: the buffer pauses (0 = never)
 
         public bool LoadedFromFile { get; private set; }
 
@@ -114,6 +119,8 @@ namespace ShRePlay
                     case "language": Language = v.ToLowerInvariant(); break;
                     case "sound": Sound = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
                     case "capture": Capture = v.ToLowerInvariant(); break;
+                    case "rambuffer": RamBuffer = v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase); break;
+                    case "idlepause": if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out i)) IdlePauseMinutes = i; break;
                 }
             }
         }
@@ -133,6 +140,7 @@ namespace ShRePlay
             TempFolder = (TempFolder ?? "").Trim();
             if (!L.IsKnown(Language)) Language = "";
             if (Capture != "auto" && Capture != "wgc" && Capture != "dda") Capture = "auto";
+            if (Array.IndexOf(IdleChoices, IdlePauseMinutes) < 0) IdlePauseMinutes = 0;
         }
 
         static void FixKey(ref uint mods, ref uint key, uint defMods, uint defKey)
@@ -165,6 +173,8 @@ namespace ShRePlay
             sb.AppendLine("autostart=" + (AutoStart ? "1" : "0"));
             sb.AppendLine("language=" + Language);
             sb.AppendLine("sound=" + (Sound ? "1" : "0"));
+            sb.AppendLine("rambuffer=" + (RamBuffer ? "1" : "0"));
+            sb.AppendLine("idlepause=" + IdlePauseMinutes.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("# capture: auto | wgc (Windows Graphics Capture) | dda (desktop duplication)");
             sb.AppendLine("capture=" + Capture);
             return sb.ToString();

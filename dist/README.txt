@@ -16,7 +16,10 @@ ENGLISH
   so pressing twice never saves the same footage twice.
 - Clips go to Videos\ShRePlay\<Game>\dd.mm.yyyy - hh.mm.ss.mp4, everything else to Videos\ShRePlay\Desktop.
 - Temporary files (the buffer: about 2.4 GB at 10 minutes of 1440p H.264) are in %LOCALAPPDATA%\ShRePlay.
-  Settings -> Temporary files moves them to another drive.
+  Settings -> Temporary files moves them to another drive, or "Keep the buffer in memory (RAM)" keeps the buffer
+  off the drive (only saved clips and recordings are written there). Untick it if games are short of memory.
+- Settings -> Pause when idle (off by default): after 5-30 minutes with no mouse, keyboard, gamepad or sound the buffer
+  stops; it goes on at once when any of them is back. A regular recording (Alt+F9) is never paused.
 - Needs an NVIDIA GeForce GTX 16 / RTX 20 series or newer with driver 610+ (NVENC).
   GTX 10 series and older, AMD and Intel are not supported. In exclusive fullscreen no window can appear over the game, so the
   "Clip saved" notice is hidden there: use borderless mode or turn on the save sound in settings.
@@ -39,7 +42,10 @@ ENGLISH
   предыдущий, — два нажатия подряд не сохраняют одно и то же дважды.
 - Клипы: Видео\ShRePlay\<Игра>\дд.мм.гггг - чч.мм.сс.mp4, всё остальное — Видео\ShRePlay\Desktop.
 - Временные файлы (буфер: около 2,4 ГБ при 10 минутах 1440p H.264) лежат в %LOCALAPPDATA%\ShRePlay.
-  Настройки -> «Временные файлы» переносят их на другой диск.
+  Настройки -> «Временные файлы» переносят их на другой диск, а галочка «Держать буфер в оперативной памяти (ОЗУ)»
+  убирает буфер с диска совсем (туда пишутся только сохранённые клипы и записи). Не хватает памяти играм — сними её.
+- Настройки -> «Пауза при простое» (по умолчанию выключена): через 5-30 минут без мыши, клавиатуры, геймпада и звука
+  буфер останавливается и сразу продолжает при любом из них. Обычная запись (Alt+F9) не прерывается.
 - Нужна NVIDIA GeForce GTX 16-й / RTX 20-й серии или новее, драйвер 610+ (NVENC).
   GTX 10-й серии и старше, AMD и Intel не поддерживаются. Поверх игры в эксклюзивном полноэкранном режиме не может
   появиться ни одно окно, поэтому плашку там не видно: играй в «окне без рамки» или включи звук сохранения в настройках.
@@ -62,7 +68,10 @@ ESPAÑOL
   anterior, así que dos pulsaciones nunca guardan lo mismo dos veces.
 - Los clips van a Vídeos\ShRePlay\<Juego>\dd.mm.aaaa - hh.mm.ss.mp4; lo demás, a Vídeos\ShRePlay\Desktop.
 - Los archivos temporales (el búfer: unos 2,4 GB con 10 minutos a 1440p H.264) están en %LOCALAPPDATA%\ShRePlay.
-  Ajustes -> Archivos temporales los mueve a otro disco.
+  Ajustes -> Archivos temporales los mueve a otro disco, y "Guardar el búfer en la memoria (RAM)" saca el búfer del
+  disco (allí solo se escriben los clips y grabaciones guardados). Desmárcalo si a los juegos les falta memoria.
+- Ajustes -> Pausa por inactividad (desactivada por defecto): tras 5-30 minutos sin ratón, teclado, mando ni sonido el
+  búfer se detiene y sigue en cuanto vuelve cualquiera. Una grabación normal (Alt+F9) nunca se pausa.
 - Necesita una NVIDIA GeForce GTX serie 16 / RTX serie 20 o posterior con controlador 610+ (NVENC).
   La serie GTX 10 y anteriores, AMD e Intel no son compatibles. En pantalla completa exclusiva ninguna ventana puede verse sobre el
   juego: usa ventana sin bordes o activa el sonido de guardado en los ajustes.

@@ -34,6 +34,7 @@ namespace ShRePlay
         readonly ToolStripMenuItem saveItem;
         readonly HotkeyWindow hotkey = new HotkeyWindow();
         readonly Toast toast = new Toast();
+        readonly IdleWatch idle = new IdleWatch();     // "Pause when idle": is anyone at the computer
         readonly SynchronizationContext ui;
         readonly System.Windows.Forms.Timer displayDebounce = new System.Windows.Forms.Timer { Interval = 2500 };
         readonly System.Windows.Forms.Timer stateTimer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -166,6 +167,9 @@ namespace ShRePlay
             Recorder = new Recorder(ffmpeg) { FallbackPath = fallback };
             Recorder.Notify += (kind, title, details) => ui.Post(_ => ShowToast(kind, title, details), null);
             Recorder.StateChanged += () => ui.Post(_ => OnRecorderState(), null);
+            Recorder.IdleMilliseconds = () => idle.IdleMilliseconds;
+            idle.Active += what => Recorder.ActivitySeen(what);
+            idle.Minutes = settings.IdlePauseMinutes;
             if (Native.IsPackaged)
             {
                 // Store version: ask once to capture without the yellow border. Usually answered at once (the user
@@ -431,6 +435,7 @@ namespace ShRePlay
             s.Save();
             Autostart.Apply(s.AutoStart);
             try { Directory.CreateDirectory(s.EffectiveSaveFolder); } catch (Exception ex) { Log.Error("clips folder", ex); }
+            idle.Minutes = s.IdlePauseMinutes;
             Recorder.Update(s);
             UpdateTrayText();
             return null;
@@ -461,6 +466,7 @@ namespace ShRePlay
             string elapsed = manual ? Recorder.FormatDuration((int)Recorder.ManualElapsed.TotalSeconds) : "";
             string state = paused ? L.F("tray.paused", elapsed)
                 : manual ? L.F("tray.recording", elapsed)
+                : Recorder != null && Recorder.IdlePaused ? L.T("tray.idle")
                 : Recorder != null && Recorder.IsRecording
                     ? L.F("tray.on", L.Duration(settings.BufferSeconds))
                     : L.T("tray.off");
@@ -512,6 +518,7 @@ namespace ShRePlay
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             SystemEvents.SessionEnding -= OnSessionEnding;
             stateTimer.Stop();
+            idle.Dispose();
             try { if (settingsForm != null) settingsForm.CloseWithoutAsking(); } catch { }
             try { if (reportForm != null) reportForm.Close(); } catch { }
             try { if (aboutForm != null) aboutForm.Close(); } catch { }

@@ -82,6 +82,16 @@ namespace ShRePlay
         int fastFailures;
         DateTime nextRestartUtc;
         Timer maintenance;
+        // "Keep the buffer in RAM": the pieces live here instead of in bufferDir (which still holds the rec_* folders)
+        volatile MemoryBuffer memory;
+        Thread pump;                    // reads ffmpeg's output into memory
+        string ramProblem;              // RAM was chosen but the buffer is on the disk for now: why, in words for the user
+        // "Pause when idle": no input, gamepad or sound for the chosen time and no recording going: ffmpeg is stopped and
+        // the buffer emptied (what it held was an unused screen) until anything happens again
+        volatile bool idlePaused;
+        DateTime idlePausedUtc, idleResumedUtc = DateTime.MinValue;
+        /// <summary>How long nobody has used the computer (IdleWatch); null = never idle.</summary>
+        internal Func<long> IdleMilliseconds;
 
         public event Action<ToastKind, string, string> Notify;   // kind, title, details
         public event Action StateChanged;
@@ -128,7 +138,7 @@ namespace ShRePlay
             get
             {
                 lock (sync)
-                    return running && fastFailures < 3 && stalledSessions < 2 && !Healthy();
+                    return running && !idlePaused && fastFailures < 3 && stalledSessions < 2 && !Healthy();
             }
         }
 
@@ -143,7 +153,7 @@ namespace ShRePlay
             lock (sync)
             {
                 if (mon == null || cfg == null) return "";
-                return L.F("describe", mon.Number, outHeight, cfg.IsHevc ? "HEVC" : "H.264");
+                return L.F("describe", mon.Number, outHeight, cfg.IsHevc ? "HEVC" : "H.264") + (memory != null ? " · " + L.T("ram.short") : "");
             }
         }
 
@@ -173,8 +183,10 @@ namespace ShRePlay
                     scaling = !useDda && mon.Height > cfg.Resolution;
                     outHeight = scaling ? cfg.Resolution : mon.Height;
                 }
+                idlePaused = false;
                 string oldRoot = TempRoot;
-                bufferDir = Path.Combine(PickTempRoot(cfg, mon != null ? outHeight : cfg.Resolution), "buffer");
+                bool inMemory = UseMemory(mon != null ? outHeight : cfg.Resolution);
+                bufferDir = Path.Combine(PickTempRoot(cfg, mon != null ? outHeight : cfg.Resolution, inMemory), "buffer");
                 TidyTempFolders(oldRoot, settings, justClosed);
                 if (mon == null)
                 {
@@ -192,6 +204,8 @@ namespace ShRePlay
                     Directory.CreateDirectory(bufferDir);
                 }
                 ClearBuffer();
+                if (inMemory && memory == null) memory = new MemoryBuffer();
+                else if (!inMemory && memory != null) { memory.ReleaseMemory(); memory = null; }
                 originMicros = Native.NowMicros();
                 lastSavedIndex = -1;
                 generation++;
@@ -199,7 +213,8 @@ namespace ShRePlay
                 LastError = null;
                 running = true;
                 Log.Info("recording " + mon.Label + " (output " + mon.DxgiIndex + ", hmonitor " + mon.Handle + ", rotation " + mon.Rotation
-                         + ") at " + outHeight + "p " + cfg.Codec + (useDda ? " via ddagrab" : " via gfxcapture"));
+                         + ") at " + outHeight + "p " + cfg.Codec + (useDda ? " via ddagrab" : " via gfxcapture")
+                         + (memory != null ? ", buffer in memory" : ""));
                 LaunchProcess();
                 if (maintenance == null) maintenance = new Timer(Maintain, null, 2000, 2000);
             }
@@ -218,8 +233,10 @@ namespace ShRePlay
                           || cfg.Resolution != settings.Resolution
                           || !string.Equals(cfg.MonitorDevice, settings.MonitorDevice, StringComparison.OrdinalIgnoreCase)
                           || !SamePath(TempRootFor(cfg.TempFolder), TempRootFor(settings.TempFolder))
-                          || tempFallbackFor != null;          // "Save" tries the chosen temporary files folder again
-                if (restart) tempFallbackFor = null;
+                          || cfg.RamBuffer != settings.RamBuffer
+                          || tempFallbackFor != null          // "Save" tries the chosen temporary files folder again
+                          || (ramProblem != null && settings.RamBuffer);     // ... and the buffer in memory
+                if (restart) { tempFallbackFor = null; ramProblem = null; }
                 if (!restart)
                 {
                     cfg = settings.Clone();
@@ -227,7 +244,11 @@ namespace ShRePlay
                 }
             }
             if (restart) Start(settings);
-            else RaiseState();
+            else
+            {
+                if (settings.IdlePauseMinutes == 0) ActivitySeen("pause when idle turned off");
+                RaiseState();
+            }
         }
 
         public void Dispose() { Dispose(true); }
@@ -271,8 +292,9 @@ namespace ShRePlay
             audio = new AudioPipeWriter(pipeName, launch, cfg.Mic, MicProblem);
             audio.Start();
 
+            MemoryBuffer mem = memory;
             string args = BuildArgs(useDda, mon.DxgiIndex, mon.Handle, scaling, ScaledWidth(mon.Width, mon.Height, outHeight), outHeight,
-                                    cfg.IsHevc, originMicros, launch, pipeName, startNumber, Path.Combine(bufferDir, "seg_%08d.ts"));
+                                    cfg.IsHevc, originMicros, launch, pipeName, startNumber, Path.Combine(bufferDir, "seg_%08d.ts"), mem != null);
             Log.Write(Log.FfmpegLog, "START ffmpeg " + args);
 
             var psi = new ProcessStartInfo(ffmpegPath, args)
@@ -281,6 +303,7 @@ namespace ShRePlay
                 CreateNoWindow = true,
                 RedirectStandardInput = true,
                 RedirectStandardError = true,
+                RedirectStandardOutput = mem != null,      // the buffer in memory: one MPEG-TS stream, cut into pieces here
                 WorkingDirectory = bufferDir,
                 StandardErrorEncoding = Encoding.UTF8,
             };
@@ -329,6 +352,12 @@ namespace ShRePlay
             Native.KillWithApp(p);
             try { p.PriorityClass = ProcessPriorityClass.AboveNormal; } catch { }
             p.BeginErrorReadLine();
+            if (mem != null)
+            {
+                Stream output = p.StandardOutput.BaseStream;
+                pump = new Thread(() => mem.Pump(output, startNumber)) { IsBackground = true, Name = "ShRePlay memory buffer", Priority = ThreadPriority.AboveNormal };
+                pump.Start();
+            }
             ff = p;
             ffStartUtc = DateTime.UtcNow;
             lastSeenSegment = startNumber - 1;
@@ -349,6 +378,9 @@ namespace ShRePlay
                     }
                 }
                 catch (Exception ex) { Log.Error("ffmpeg stop", ex); try { ff.Kill(); } catch { } }
+                // the buffer in memory: ffmpeg has ended, so its output ends too; take in the rest before going on
+                if (pump != null && !pump.Join(3000)) Log.Info("memory buffer: ffmpeg's output did not end in time");
+                pump = null;
                 try { ff.Dispose(); } catch { }
                 ff = null;
             }
@@ -432,8 +464,11 @@ namespace ShRePlay
             bool changed = false;
             lock (sync)
             {
-                if (!running) return;
-                if (ff != null && HasExited(ff))
+                if (!running || idlePaused) return;
+                // nobody at the computer: ffmpeg is stopped (ff == null), nothing below applies until it runs again
+                if (PauseIfIdle()) changed = true;
+                else if (MemoryFailed()) return;      // went on with the buffer on the disk (a full restart)
+                else if (ff != null && HasExited(ff))
                 {
                     double up = (DateTime.UtcNow - ffStartUtc).TotalSeconds;
                     int code = -1;
@@ -480,7 +515,7 @@ namespace ShRePlay
                     nextRestartUtc = DateTime.UtcNow.AddSeconds(fastFailures >= 3 ? 15 : 1);
                     changed = true;
                 }
-                if (ff == null && DateTime.UtcNow >= nextRestartUtc)
+                if (!idlePaused && ff == null && DateTime.UtcNow >= nextRestartUtc)
                 {
                     if (TempFolderFailed()) return;
                     if (!recActive && Native.NowMicros() - originMicros > MaxOriginAgeMicros && saveLock.Wait(0))
@@ -547,12 +582,127 @@ namespace ShRePlay
                 }
             }
 
-            if (saveLock.Wait(0))
+            if (!idlePaused && saveLock.Wait(0))
             {
                 try { DeleteOldSegments(); }
                 finally { saveLock.Release(); }
             }
             if (changed) RaiseState();
+        }
+
+        // ---------- pause when idle ----------
+
+        /// <summary>The buffer is paused because nobody is at the computer.</summary>
+        public bool IdlePaused { get { return idlePaused; } }
+
+        /// <summary>
+        /// Under lock: nobody has been at the computer for the chosen time and no recording is going: stop ffmpeg and
+        /// empty the buffer (in memory, its memory goes back to Windows). Not in the first 15 s after it ran again: the
+        /// key or click that woke it may not have reached IdleWatch yet.
+        /// </summary>
+        bool PauseIfIdle()
+        {
+            if (cfg == null || cfg.IdlePauseMinutes <= 0 || recActive || IdleMilliseconds == null) return false;
+            if ((DateTime.UtcNow - idleResumedUtc).TotalSeconds < 15) return false;
+            long idle = IdleMilliseconds();
+            if (idle < cfg.IdlePauseMinutes * 60000L) return false;
+            long held = memory != null ? memory.Bytes : 0;
+            StopProcess();
+            ClearBuffer();
+            if (memory != null) memory.ReleaseMemory();
+            idlePaused = true;
+            idlePausedUtc = DateTime.UtcNow;
+            lastSavedIndex = -1;
+            generation++;
+            fastFailures = 0;
+            stalledSessions = 0;
+            warnedDead = false;
+            healthError = false;
+            LastError = null;
+            Log.Info(string.Format(CultureInfo.InvariantCulture, "nothing happened for {0} min (no input, gamepad or sound): buffer paused{1}",
+                                   idle / 60000, held > 0 ? ", " + held / 1000000 + " MB of memory given back" : ""));
+            return true;
+        }
+
+        /// <summary>
+        /// Something happened at the computer (IdleWatch, or a ShRePlay action): if the buffer is paused for being idle,
+        /// it starts again (a full start: the monitor and folders are looked at again, the buffer starts empty).
+        /// </summary>
+        public void ActivitySeen(string what)
+        {
+            if (!idlePaused) return;
+            lock (sync)
+            {
+                if (!idlePaused) return;
+                idlePaused = false;
+                idleResumedUtc = DateTime.UtcNow;
+                Log.Info("activity (" + what + ") after " + FormatDuration((int)(DateTime.UtcNow - idlePausedUtc).TotalSeconds) + " of pause: buffer runs again");
+                if (running && cfg != null) Start(cfg);     // re-entrant: we hold the lock on this thread
+            }
+            RaiseState();
+        }
+
+        /// <summary>Paused for being idle, or started again from that within the last seconds (the buffer is still short).</summary>
+        bool JustWokeOrIdle(int seconds)
+        {
+            return idlePaused || (DateTime.UtcNow - idleResumedUtc).TotalSeconds < seconds;
+        }
+
+        // ---------- buffer in memory ----------
+
+        /// <summary>The buffer is in memory now.</summary>
+        public bool InMemory { get { return memory != null; } }
+
+        /// <summary>Memory the buffer takes now (0 on the disk).</summary>
+        public long MemoryBytes { get { MemoryBuffer m = memory; return m != null ? m.Bytes : 0; } }
+
+        /// <summary>RAM was chosen but the buffer is on the disk for now (not enough memory): why, or null.</summary>
+        public string RamProblem { get { lock (sync) return ramProblem; } }
+
+        /// <summary>Under lock, at a start: whether this start keeps the buffer in memory.</summary>
+        bool UseMemory(int height)
+        {
+            if (!cfg.RamBuffer) { ramProblem = null; return false; }
+            if (ramProblem != null) return false;       // tried again on "Save" or the next start
+            MemoryBuffer.MemoryStatus? m = MemoryBuffer.Probe();
+            long need = BufferBytes(cfg.IsHevc, height, cfg.BufferSeconds);
+            long have = m.HasValue ? m.Value.Available + (memory != null ? memory.Bytes : 0) : long.MaxValue;
+            if (have - need >= MemoryBuffer.LowMemoryBytes) return true;
+            UseDisk(L.F("ram.err.need", L.MemoryGigabytes(need), L.MemoryGigabytes(have)));
+            return false;
+        }
+
+        void UseDisk(string why)
+        {
+            ramProblem = why;
+            Log.Info("buffer goes to the disk instead of memory: " + why);
+            RaiseNotify(ToastKind.Error, L.T("ram.fallback"), why);
+        }
+
+        /// <summary>
+        /// Under lock: the buffer is in memory and memory ran out (or Windows is short of it): go on with the buffer on the
+        /// disk, a full restart; an active recording is saved with what it has. Returns true if it did that.
+        /// </summary>
+        bool MemoryFailed()
+        {
+            MemoryBuffer m = memory;
+            if (m == null || cfg == null) return false;
+            string why = null;
+            if (m.Failure != null) why = L.T("ram.err.alloc");
+            else
+            {
+                MemoryBuffer.MemoryStatus? st = MemoryBuffer.Probe();
+                if (st.HasValue && (st.Value.Available < MemoryBuffer.LowMemoryBytes || st.Value.CommitLeft < MemoryBuffer.LowMemoryBytes))
+                {
+                    Log.Info(string.Format(CultureInfo.InvariantCulture, "memory is short: {0} MB available, {1} MB left to commit, buffer {2} MB",
+                                           st.Value.Available / 1000000, st.Value.CommitLeft / 1000000, m.Bytes / 1000000));
+                    why = L.F("ram.err.low", L.MemoryGigabytes(Math.Min(st.Value.Available, st.Value.CommitLeft)));
+                }
+            }
+            if (why == null) return false;
+            UseDisk(why);
+            Start(cfg);                   // re-entrant: we hold the lock on this thread
+            return true;
         }
 
         // ---------- clips ----------
@@ -580,9 +730,17 @@ namespace ShRePlay
                 startGen = generation;
             }
 
+            if (idlePaused)
+            {
+                // nobody was at the computer, so the buffer was empty anyway: it starts again now
+                ActivitySeen("clip hotkey");
+                RaiseNotify(ToastKind.Progress, L.T("toast.idle"), L.T("toast.idle.d"));
+                return;
+            }
             if (!IsRecording && ListSegments().Count == 0)
             {
-                RaiseNotify(ToastKind.Error, L.T("toast.notrec"), LastError ?? L.T("status.starting").TrimStart('●', ' '));
+                if (JustWokeOrIdle(20)) RaiseNotify(ToastKind.Progress, L.T("toast.idle"), L.T("toast.idle.d"));
+                else RaiseNotify(ToastKind.Error, L.T("toast.notrec"), LastError ?? L.T("status.starting").TrimStart('●', ' '));
                 return;
             }
 
@@ -595,7 +753,8 @@ namespace ShRePlay
                 List<Segment> segs = ListSegments();
                 if (segs.Count == 0)
                 {
-                    RaiseNotify(ToastKind.Error, L.T("toast.early"), L.T("toast.early.d"));
+                    if (JustWokeOrIdle(20)) RaiseNotify(ToastKind.Progress, L.T("toast.idle"), L.T("toast.idle.d"));
+                    else RaiseNotify(ToastKind.Error, L.T("toast.early"), L.T("toast.early.d"));
                     return;
                 }
                 int last = segs[segs.Count - 1].Index;
@@ -766,7 +925,7 @@ namespace ShRePlay
                     {
                         try
                         {
-                            using (var fs = new FileStream(s.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                            using (Stream fs = OpenPiece(s))
                             {
                                 long cutoff = cuts == null ? -1 : CutoffFor(cuts, s.Index);
                                 if (cutoff >= 0) TsCut.CopyUntil(fs, stdin, cutoff);
@@ -891,7 +1050,7 @@ namespace ShRePlay
                 long fromTicks = -1;
                 for (int i = newest; i >= newest - 2 && i >= 0; i--)
                 {
-                    long t = TsCut.FirstVideoPts(PiecePath(i));
+                    long t = FirstVideoPts(i);
                     if (t >= 0 && t <= now - TsCut.TicksPerSecond) { from = i; fromTicks = t; break; }
                 }
                 if (from < 0 || fromTicks <= recPauseTicks)
@@ -923,6 +1082,13 @@ namespace ShRePlay
         {
             Settings c;
             MonitorInfo m;
+            if (JustWokeOrIdle(15))
+            {
+                // the hotkey that starts the recording is also what woke the buffer: give the capture a moment to start
+                ActivitySeen("record hotkey");
+                var wait = Stopwatch.StartNew();
+                while (wait.ElapsedMilliseconds < 10000 && !IsRecording && (IsStarting || idlePaused)) Thread.Sleep(100);
+            }
             lock (sync)
             {
                 if (!running || cfg == null || mon == null || !Healthy())
@@ -990,6 +1156,17 @@ namespace ShRePlay
         string PiecePath(int index)
         {
             return Path.Combine(bufferDir, "seg_" + index.ToString("D8", CultureInfo.InvariantCulture) + ".ts");
+        }
+
+        /// <summary>PTS of a buffer piece's first video frame, or -1.</summary>
+        long FirstVideoPts(int index)
+        {
+            MemoryBuffer m = memory;
+            if (m == null) return TsCut.FirstVideoPts(PiecePath(index));
+            MemoryPiece p = m.List().FirstOrDefault(x => x.Index == index);
+            if (p == null) return -1;
+            try { using (Stream s = p.OpenRead()) return TsCut.FirstVideoPts(s); }
+            catch (FileNotFoundException) { return -1; }
         }
 
         /// <summary>Add a line to the recording's info.txt (pauses, so a recovered recording keeps its cuts).</summary>
@@ -1091,11 +1268,22 @@ namespace ShRePlay
                 {
                     if (!File.Exists(target))
                     {
-                        bool linked = false;
-                        try { linked = Native.CreateHardLink(target, s.Path, IntPtr.Zero); }
-                        catch (EntryPointNotFoundException) { }
-                        catch (DllNotFoundException) { }
-                        if (!linked) File.Copy(s.Path, target);
+                        if (s.Ram != null)
+                        {
+                            // the buffer is in memory: a recording is written to the disk piece by piece as it goes
+                            s.Ram.WaitComplete(2000);
+                            using (Stream src = s.Ram.OpenRead())
+                            using (var dst = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1 << 20))
+                                src.CopyTo(dst, 1 << 20);
+                        }
+                        else
+                        {
+                            bool linked = false;
+                            try { linked = Native.CreateHardLink(target, s.Path, IntPtr.Zero); }
+                            catch (EntryPointNotFoundException) { }
+                            catch (DllNotFoundException) { }
+                            if (!linked) File.Copy(s.Path, target);
+                        }
                     }
                     recLinkedUpTo = s.Index;
                 }
@@ -1331,8 +1519,9 @@ namespace ShRePlay
             }
         }
 
-        /// <summary>The folder for this start (under lock): the chosen one if it works, else the default one and a toast.</summary>
-        string PickTempRoot(Settings c, int height)
+        /// <summary>The folder for this start (under lock): the chosen one if it works, else the default one and a toast.
+        /// With the buffer in memory it only has to hold a clip being put together and the pieces of a recording.</summary>
+        string PickTempRoot(Settings c, int height, bool bufferInMemory)
         {
             string chosen = c.TempFolder ?? "";
             if (chosen.Trim().Length == 0)
@@ -1343,7 +1532,9 @@ namespace ShRePlay
             }
             // did not work this session: tried again on "Save" or the next start, not on every capture restart
             if (tempFallbackFor != null && SamePath(chosen, tempFallbackFor)) return DefaultTempRoot;
-            string why = CheckTempFolder(chosen, TempBytesNeeded(c.IsHevc, height, c.BufferSeconds), true);
+            long need = bufferInMemory ? BufferBytes(c.IsHevc, height, c.BufferSeconds) + 256L * 1000 * 1000
+                                       : TempBytesNeeded(c.IsHevc, height, c.BufferSeconds);
+            string why = CheckTempFolder(chosen, need, true);
             if (why == null)
             {
                 tempFallbackFor = null;
@@ -1465,12 +1656,32 @@ namespace ShRePlay
         internal struct Segment
         {
             public int Index;
-            public string Path;
+            public string Path;         // with the buffer in memory: the name it gets in a recording folder
+            public MemoryPiece Ram;     // null: a file
+        }
+
+        /// <summary>A piece to read, from the disk or from memory. FileNotFoundException if it is gone.</summary>
+        static Stream OpenPiece(Segment s)
+        {
+            if (s.Ram != null) return s.Ram.OpenRead();
+            return new FileStream(s.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+
+        void DeletePiece(Segment s)
+        {
+            if (s.Ram != null) s.Ram.Remove();
+            else try { File.Delete(s.Path); } catch { }
         }
 
         List<Segment> ListSegments()
         {
             var list = new List<Segment>();
+            MemoryBuffer m = memory;
+            if (m != null)
+            {
+                foreach (MemoryPiece p in m.List()) list.Add(new Segment { Index = p.Index, Path = PiecePath(p.Index), Ram = p });
+                return list;
+            }
             try
             {
                 foreach (string f in Directory.GetFiles(bufferDir, "seg_*.ts"))
@@ -1526,12 +1737,14 @@ namespace ShRePlay
             for (int i = 0; i < segs.Count - keep; i++)
             {
                 if (segs[i].Index >= protectFrom) break;
-                try { File.Delete(segs[i].Path); } catch { }
+                DeletePiece(segs[i]);
             }
         }
 
         void ClearBuffer()
         {
+            MemoryBuffer m = memory;
+            if (m != null) m.Clear();
             try
             {
                 if (!Directory.Exists(bufferDir)) return;
@@ -1573,8 +1786,11 @@ namespace ShRePlay
             return w - (w % 2);
         }
 
+        /// <param name="toMemory">The buffer in memory: one MPEG-TS stream on standard output instead of piece files
+        /// (<see cref="MemoryBuffer"/> cuts it the same way).</param>
         internal static string BuildArgs(bool dda, int outputIdx, long hmonitor, bool scale, int width, int height, bool hevc,
-                                         long originMicros, long launchMicros, string pipeName, int startNumber, string segmentPattern)
+                                         long originMicros, long launchMicros, string pipeName, int startNumber, string segmentPattern,
+                                         bool toMemory = false)
         {
             // Video: wall-clock timestamps relative to the buffer origin, converted to constant 60 fps, so a GOP of
             // 120 frames is exactly 2 s and every piece in the buffer is exactly 2 s long.
@@ -1605,9 +1821,11 @@ namespace ShRePlay
                 "-r 60",   // constant 60 fps; with -copyts ffmpeg picks "vscfr" (no filler frames before the first one)
                 video,
                 "-c:a aac -b:a 192k",
-                "-f segment -segment_format mpegts -segment_time " + SegmentSeconds + " -segment_time_delta 0.05",
-                "-segment_start_number " + startNumber + " -reset_timestamps 0 -max_muxing_queue_size 4096",
-                "\"" + segmentPattern + "\"",
+                toMemory
+                    ? "-max_muxing_queue_size 4096 -f mpegts pipe:1"
+                    : "-f segment -segment_format mpegts -segment_time " + SegmentSeconds + " -segment_time_delta 0.05"
+                      + " -segment_start_number " + startNumber + " -reset_timestamps 0 -max_muxing_queue_size 4096"
+                      + " \"" + segmentPattern + "\"",
             });
         }
 

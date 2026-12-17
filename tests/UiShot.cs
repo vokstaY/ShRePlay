@@ -47,7 +47,20 @@ static class UiShot
                 SetF(rec, "tempFallbackFor", s.TempFolder);
                 SetF(rec, "tempProblem", L.F("temp.err.drive", "D:"));
             }
-            bool idle = args[1] == "settings" || args[1] == "changed" || args[1] == "saved";      // not recording a video
+            // "ram": buffer in memory (16 GB PC); "ram-much": a 10-minute 4K buffer, more than a quarter of the memory;
+            // "ram-fail": it fell back to the disk; "idle": paused because nobody is at the computer
+            if (args[1].StartsWith("ram") || args[1] == "idle")
+            {
+                long gb = args[1] == "ram-much" ? 4 : 16;      // "ram-much": a 4 GB PC
+                MemoryBuffer.Probe = () => new MemoryBuffer.MemoryStatus { Total = gb << 30, Available = (gb / 2) << 30, CommitLeft = gb << 30 };
+                s.IdlePauseMinutes = 10;
+                s.RamBuffer = args[1] != "idle";
+                if (args[1] == "ram-much") { s.BufferSeconds = 600; s.Resolution = 2160; }
+                if (args[1] == "ram-fail") SetF(rec, "ramProblem", L.F("ram.err.low", L.MemoryGigabytes(600L << 20)));
+                if (args[1] == "idle") SetF(rec, "idlePaused", true);
+            }
+            bool idle = args[1] == "settings" || args[1] == "changed" || args[1] == "saved"      // not recording a video
+                        || args[1].StartsWith("ram") || args[1] == "idle";
             if (!idle && args[1] != "blocked" && args[1] != "border" && args[1] != "temp" && !args[1].StartsWith("report"))
             {
                 SetF(rec, "recActive", true);
