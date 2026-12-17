@@ -52,6 +52,9 @@ namespace ShRePlay
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetForegroundWindow();
+
         [DllImport("kernel32.dll")]
         static extern bool QueryPerformanceCounter(out long count);
 

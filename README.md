@@ -3,7 +3,7 @@
 Instant replay and screen recording for Windows 11 with NVIDIA NVENC — a lightweight alternative to ShadowPlay's Instant Replay.
 Мгновенный повтор и запись экрана для Windows 11 на NVENC.
 
-- Alt+F10 — save the last 30 s – 10 min as a clip · Alt+F9 — record · Alt+P — pause · Alt+Z — settings
+- Alt+F10 — save the last 30 s – 10 min as a clip · Alt+F9 — record · Alt+P — pause · Alt+Z — open / close the window
 - 1080p / 1440p / 2160p, 60 FPS, H.264 / HEVC, system audio + microphone in one track
 - Clips sorted into `Videos\ShRePlay\<Game>`
 - Languages: Русский, English, Español, Deutsch, Français, Italiano, Português (Brasil), Українська, Norsk (bokmål), हिन्दी
