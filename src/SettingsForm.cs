@@ -52,6 +52,9 @@ namespace ShRePlay
         readonly TextBox tempFolder = new TextBox();
         readonly CheckBox autostart = new CheckBox();
         readonly CheckBox sound = new CheckBox();
+        readonly CheckBox ramBuffer = new CheckBox();       // the buffer in memory instead of the temporary files folder
+        readonly ComboBox idlePause = MakeCombo();          // pause the buffer when nobody is at the computer
+        readonly Label idleLabel = MakeLabel("", false), idleHint = MakeLabel("", true);
         readonly Label soundHint = MakeLabel("", true);
         readonly Label header = MakeLabel("ShRePlay", false);
         readonly Label subtitle = MakeLabel("", true);
@@ -268,7 +271,17 @@ namespace ShRePlay
             tempReset.Click += (s, e) => { chosenTemp = ""; tempError = null; ShowTempFolder(); UpdateHints(); };
             tempButtons.Controls.AddRange(new Control[] { tempChange, tempOpen, tempReset });
             AddRow(settingsPage, null, tempButtons);
+            // right under the folder: what goes there (the hint below says how much, on the disk or in memory)
+            ramBuffer.ForeColor = Theme.Text;
+            ramBuffer.AutoSize = true;
+            ramBuffer.Margin = new Padding(0, 2, 0, 2);
+            ramBuffer.CheckedChanged += (s, e) => { UpdateHints(); FitToScreen(false); };
+            AddRow(settingsPage, null, ramBuffer);
             AddRow(settingsPage, null, tempHint);
+            foreach (int m in Settings.IdleChoices) idlePause.Items.Add("");
+            idlePause.Width = 220;
+            AddRow(settingsPage, idleLabel, idlePause);
+            AddRow(settingsPage, null, idleHint);
 
             sound.ForeColor = Theme.Text;
             sound.AutoSize = true;
@@ -375,6 +388,8 @@ namespace ShRePlay
             foreach (ComboBox box in new[] { monitor, mic, resolution, codec }) box.SelectedIndexChanged += changed;
             autostart.CheckedChanged += changed;
             sound.CheckedChanged += changed;
+            ramBuffer.CheckedChanged += changed;
+            idlePause.SelectedIndexChanged += changed;
             UpdateSaveButton();
             statusTimer.Tick += (s, e) => RefreshStatus();
             statusTimer.Start();
@@ -1079,6 +1094,13 @@ namespace ShRePlay
             tempChange.Text = L.T("folder.change");
             tempOpen.Text = L.T("folder.open");
             tempReset.Text = L.T("folder.default");
+            ramBuffer.Text = L.T("ram");
+            idleLabel.Text = L.T("idle");
+            idleHint.Text = L.T("idle.hint");
+            int ii = idlePause.SelectedIndex;
+            for (int i = 0; i < Settings.IdleChoices.Length; i++)
+                idlePause.Items[i] = Settings.IdleChoices[i] == 0 ? L.T("idle.off") : L.F("idle.after", Settings.IdleChoices[i]);
+            idlePause.SelectedIndex = ii;
             autostart.Text = L.T("autostart");
             sound.Text = L.T("sound");
             soundHint.Text = L.T("sound.hint");
@@ -1135,6 +1157,8 @@ namespace ShRePlay
             ShowTempFolder();
             autostart.Checked = s.AutoStart;
             sound.Checked = s.Sound;
+            ramBuffer.Checked = s.RamBuffer;
+            idlePause.SelectedIndex = Math.Max(0, Array.IndexOf(Settings.IdleChoices, s.IdlePauseMinutes));
         }
 
         void ShowFolder()
@@ -1175,10 +1199,17 @@ namespace ShRePlay
             bool hevc = codec.SelectedIndex == 1;
             sizeHint.Text = L.F(SelectedMic() == AudioPipeWriter.MicNone ? "size.hint" : "size.hint.mic",
                                 Recorder.MegabytesPerMinute(hevc, actual));
-            // honest numbers: the buffer is small, but it is written all the time
-            tempHint.ForeColor = tempError != null ? Theme.Error : Theme.Muted;
-            tempHint.Text = tempError ?? L.F("temp.hint", L.Gigabytes(Recorder.BufferBytes(hevc, actual, length.Seconds)),
-                                               L.Gigabytes(Recorder.MegabytesPerMinute(hevc, actual) * 60L * 1000000));
+            // honest numbers: the buffer is small, but it is written all the time (or, in memory, takes that much RAM)
+            long buffer = Recorder.BufferBytes(hevc, actual, length.Seconds);
+            long total = MemoryBuffer.TotalMemory;
+            bool much = ramBuffer.Checked && total > 0 && buffer > total / 4;
+            tempHint.ForeColor = tempError != null ? Theme.Error : much ? Theme.PauseYellow : Theme.Muted;
+            if (tempError != null) tempHint.Text = tempError;
+            else if (ramBuffer.Checked)
+                tempHint.Text = L.F("ram.hint", L.MemoryGigabytes(buffer), total > 0 ? L.MemoryGigabytes(total) : "?")
+                                + (much ? " " + L.T("ram.much") : "");
+            else
+                tempHint.Text = L.F("temp.hint", L.Gigabytes(buffer), L.Gigabytes(Recorder.MegabytesPerMinute(hevc, actual) * 60L * 1000000));
         }
 
         sealed class MicItem
@@ -1292,6 +1323,8 @@ namespace ShRePlay
             s.TempFolder = chosenTemp ?? "";
             s.AutoStart = autostart.Checked;
             s.Sound = sound.Checked;
+            s.RamBuffer = ramBuffer.Checked;
+            s.IdlePauseMinutes = Settings.IdleChoices[Math.Max(0, idlePause.SelectedIndex)];
             return s;
         }
 
@@ -1300,7 +1333,7 @@ namespace ShRePlay
         {
             return string.Join("|", new object[] { s.BufferSeconds, s.HotkeyMods, s.HotkeyKey, s.RecordMods, s.RecordKey,
                 s.PauseMods, s.PauseKey, s.ShowMods, s.ShowKey, s.MonitorDevice, s.Resolution, s.Codec, s.Mic,
-                s.SaveFolder, s.TempFolder, s.AutoStart, s.Sound });
+                s.SaveFolder, s.TempFolder, s.AutoStart, s.Sound, s.RamBuffer, s.IdlePauseMinutes });
         }
 
         /// <summary>Something in the window differs from what is saved.</summary>
@@ -1330,8 +1363,10 @@ namespace ShRePlay
         /// <summary>"Save" is green: something was changed, or the temporary files folder is to be tried again.</summary>
         bool SomethingToSave()
         {
-            // the temporary files notice says "Save" tries the chosen folder again, so then there is something to do
-            return HasChanges() || (app.Recorder != null && app.Recorder.TempFallbackFor != null);
+            // the temporary files notice says "Save" tries the chosen folder again (and the buffer in memory), so then
+            // there is something to do
+            return HasChanges() || (app.Recorder != null && (app.Recorder.TempFallbackFor != null
+                                                              || (app.Recorder.RamProblem != null && ramBuffer.Checked)));
         }
 
         /// <summary>
@@ -1399,6 +1434,11 @@ namespace ShRePlay
                 status.ForeColor = Theme.RecordRed;
                 status.Text = L.F("status.rec", Recorder.FormatDuration((int)r.ManualElapsed.TotalSeconds), r.Describe());
             }
+            else if (r.IdlePaused)
+            {
+                status.ForeColor = Theme.Muted;
+                status.Text = L.T("status.idle");
+            }
             else if (r.IsRecording)
             {
                 status.ForeColor = Theme.Accent;
@@ -1429,6 +1469,10 @@ namespace ShRePlay
             else if (r.TempFallbackFor != null)
             {
                 text = L.F("temp.notice", r.TempFallbackFor, r.TempProblem);
+            }
+            else if (r.RamProblem != null && app.CurrentSettings.RamBuffer)
+            {
+                text = L.F("ram.notice", r.RamProblem);
             }
             else if (app.BorderDenied)
             {

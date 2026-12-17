@@ -121,14 +121,14 @@ static class TempTest
         var toasts = new List<string>();
         rec.Notify += (k, title, d) => { lock (toasts) toasts.Add(title + " | " + d); Console.WriteLine("    toast: " + title + " | " + d); };
         Check(Recorder.SamePath(rec.TempRoot, Recorder.DefaultTempRoot), "default folder before the first start");
-        string root = (string)Call("PickTempRoot", new Settings { TempFolder = a }, 1440);
+        string root = (string)Call("PickTempRoot", new Settings { TempFolder = a }, 1440, false);
         Check(root == Recorder.TempRootFor(a) && rec.TempFallbackFor == null && toasts.Count == 0, "chosen folder used");
-        root = (string)Call("PickTempRoot", new Settings { TempFolder = broken }, 1440);
+        root = (string)Call("PickTempRoot", new Settings { TempFolder = broken }, 1440, false);
         Check(Recorder.SamePath(root, Recorder.DefaultTempRoot) && rec.TempFallbackFor == broken && rec.TempProblem == why
               && toasts.Count == 1 && toasts[0].StartsWith(L.T("temp.fallback")), "broken folder: default one, one toast");
-        root = (string)Call("PickTempRoot", new Settings { TempFolder = broken }, 1440);
+        root = (string)Call("PickTempRoot", new Settings { TempFolder = broken }, 1440, false);
         Check(Recorder.SamePath(root, Recorder.DefaultTempRoot) && toasts.Count == 1, "not retried on every restart (no second toast)");
-        root = (string)Call("PickTempRoot", new Settings(), 1440);
+        root = (string)Call("PickTempRoot", new Settings(), 1440, false);
         Check(Recorder.SamePath(root, Recorder.DefaultTempRoot) && rec.TempFallbackFor == null, "back to default: problem forgotten");
 
         Console.WriteLine("Tidying up the old folder");

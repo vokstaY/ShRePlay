@@ -31,20 +31,25 @@ namespace ShRePlay
             try
             {
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                {
-                    var buf = new byte[PacketSize * 512];      // the keyframe starts within the first few packets
-                    int n = ReadFull(fs, buf, buf.Length);
-                    for (int off = 0; off + PacketSize <= n; off += PacketSize)
-                    {
-                        if (buf[off] != 0x47) return -1;
-                        int sid;
-                        long pts = PesStart(buf, off, out sid);
-                        if (pts >= 0 && IsVideo(sid)) return pts;
-                    }
-                }
+                    return FirstVideoPts(fs);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            return -1;
+        }
+
+        /// <summary>The same for a piece held in memory (or any stream at the start of a piece).</summary>
+        public static long FirstVideoPts(Stream s)
+        {
+            var buf = new byte[PacketSize * 512];      // the keyframe starts within the first few packets
+            int n = ReadFull(s, buf, buf.Length);
+            for (int off = 0; off + PacketSize <= n; off += PacketSize)
+            {
+                if (buf[off] != 0x47) return -1;
+                int sid;
+                long pts = PesStart(buf, off, out sid);
+                if (pts >= 0 && IsVideo(sid)) return pts;
+            }
             return -1;
         }
 
@@ -105,7 +110,13 @@ namespace ShRePlay
         /// <summary>An H.264 (NAL type 7) or HEVC (NAL type 33) sequence parameter set in an Annex B byte stream.</summary>
         internal static bool HasSps(byte[] b, int n)
         {
-            for (int i = 0; i + 3 < n; i++)
+            return HasSps(b, 0, n);
+        }
+
+        /// <summary>The same for b[from..to).</summary>
+        internal static bool HasSps(byte[] b, int from, int to)
+        {
+            for (int i = from; i + 3 < to; i++)
             {
                 if (b[i] != 0 || b[i + 1] != 0 || b[i + 2] != 1) continue;
                 byte nal = b[i + 3];
@@ -170,10 +181,10 @@ namespace ShRePlay
             }
         }
 
-        static bool IsVideo(int streamId) { return streamId >= 0xE0 && streamId <= 0xEF; }
+        internal static bool IsVideo(int streamId) { return streamId >= 0xE0 && streamId <= 0xEF; }
 
         /// <summary>If a PES with a PTS starts in this TS packet, its PTS (and stream id); otherwise -1.</summary>
-        static long PesStart(byte[] b, int off, out int streamId)
+        internal static long PesStart(byte[] b, int off, out int streamId)
         {
             streamId = -1;
             if ((b[off + 1] & 0x40) == 0) return -1;              // no payload unit start
