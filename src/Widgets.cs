@@ -250,10 +250,10 @@ namespace ShRePlay
         }
     }
 
-    /// <summary>Slider for the clip length: 30 s steps from 30 s to 10 min.</summary>
+    /// <summary>Slider for the clip length: 15 s steps from 30 s to 10 min.</summary>
     internal sealed class LengthSlider : Control
     {
-        public const int Step = 30, Min = 30, Max = 600;
+        public const int Step = Settings.BufferStep, Min = Settings.BufferMin, Max = Settings.BufferMax;
         int value = 120;
         bool dragging;
 
@@ -314,8 +314,9 @@ namespace ShRePlay
                 using (var b = new SolidBrush(Theme.Accent))
                     g.FillPath(b, fill);
 
-            // a tick for every 30 s, a longer one for every full minute
-            for (int t = Min; t <= Max; t += Step)
+            // a tick for every 30 s, a longer one for every full minute; a tick for each 15 s step would be 8 px apart
+            // at 100 % and read as a grey comb, so the knob also stops halfway between two ticks
+            for (int t = Min; t <= Max; t += 30)
             {
                 float x = XFor(t);
                 float len = t % 60 == 0 ? 5 * s : 2.5f * s;
