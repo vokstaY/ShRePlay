@@ -1315,6 +1315,8 @@ namespace ShRePlay
         /// </summary>
         void SaveSettings()
         {
+            // grey button (nothing changed): a click or Enter does nothing, it does not turn into "Saved ✓"
+            if (!SomethingToSave()) return;
             Settings s = FromForm();
             saveError = app.ApplySettings(s);
             if (saveError == null)
@@ -1325,6 +1327,13 @@ namespace ShRePlay
             RefreshStatus();    // the error line, the hotkeys and clip length on the big buttons, the Save button
         }
 
+        /// <summary>"Save" is green: something was changed, or the temporary files folder is to be tried again.</summary>
+        bool SomethingToSave()
+        {
+            // the temporary files notice says "Save" tries the chosen folder again, so then there is something to do
+            return HasChanges() || (app.Recorder != null && app.Recorder.TempFallbackFor != null);
+        }
+
         /// <summary>
         /// "Save" shows whether there is anything to save: green when something was changed, grey when not, and
         /// "Saved ✓" (grey with green text) once this window has saved what it shows.
@@ -1332,8 +1341,7 @@ namespace ShRePlay
         void UpdateSaveButton()
         {
             if (savedState == null) return;     // still being filled in
-            // the temporary files notice says "Save" tries the chosen folder again, so then there is something to do
-            bool pending = HasChanges() || (app.Recorder != null && app.Recorder.TempFallbackFor != null);
+            bool pending = SomethingToSave();
             bool showSaved = !pending && savedHere;
             string plain = L.T("btn.save"), saved = L.T("btn.saved");
             string text = showSaved ? saved : plain;

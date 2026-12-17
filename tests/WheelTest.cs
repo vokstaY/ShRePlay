@@ -136,6 +136,12 @@ static class WheelTest
         Check(save.BackColor == Theme.Accent, "clip length changed: green");
         length.Seconds = 150;
         Check(save.BackColor == Theme.Input, "clip length changed back: grey");
+        // a click on the grey button changes nothing (it used to turn into "Saved ✓"); here, without the real tray
+        // app, saving anything would throw
+        bool threw = false;
+        try { save.PerformClick(); Pump(); } catch (Exception) { threw = true; }
+        Check(!threw && save.Text == L.T("btn.save") && save.BackColor == Theme.Input && !(bool)Get(f, "savedHere"),
+              "click on the grey \"Save\": nothing happens (\"" + save.Text + "\")");
 
         SetF(f, "savedHere", true);     // what a successful SaveSettings leaves (it needs the real tray app)
         update.Invoke(f, null);
@@ -149,6 +155,9 @@ static class WheelTest
         codec.SelectedIndex = 0;
         Pump();
         Check(save.Text == L.T("btn.saved"), "changed back: \"" + save.Text + "\" again");
+        threw = false;
+        try { save.PerformClick(); Pump(); } catch (Exception) { threw = true; }
+        Check(!threw && save.Text == L.T("btn.saved"), "click on \"Saved ✓\": nothing happens");
 
         SetF(rec, "tempFallbackFor", @"D:\Buffer");     // the notice says "Save" tries the folder again
         update.Invoke(f, null);
