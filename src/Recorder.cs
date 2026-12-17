@@ -20,6 +20,12 @@ namespace ShRePlay
     internal sealed class Recorder : IDisposable
     {
         public const int SegmentSeconds = 2;
+
+        /// <summary>
+        /// Pieces in a clip of this length. A clip can only start at a piece (each begins with a key frame), so an odd
+        /// length such as 2 min 15 s gets one second more, never less: 68 pieces = 2 min 16 s.
+        /// </summary>
+        internal static int ClipPieces(int seconds) { return (seconds + SegmentSeconds - 1) / SegmentSeconds; }
         const long MaxOriginAgeMicros = 20L * 3600 * 1000000;   // keep MPEG-TS timestamps far from their 26.5 h wrap
 
         string ffmpegPath;
@@ -612,7 +618,7 @@ namespace ShRePlay
                     return;
                 }
                 segs = ListSegments();
-                List<Segment> pick = PickSegments(segs, last, c.BufferSeconds / SegmentSeconds, saved);
+                List<Segment> pick = PickSegments(segs, last, ClipPieces(c.BufferSeconds), saved);
                 if (pick.Count == 0)
                 {
                     RaiseNotify(ToastKind.Error, L.T("toast.nothing"), L.T("toast.nothing.d"));
@@ -627,8 +633,11 @@ namespace ShRePlay
 
                 int seconds = pick.Count * SegmentSeconds;
                 Log.Info(string.Format("saved {0} ({1} s, pieces {2}..{3})", file, seconds, pick[0].Index, newest));
+                // the plaque says the length that was chosen (2:15), not the extra second of the last piece (2:16);
+                // a shorter clip (right after start, or right after the previous clip) still shows its real length
+                int shown = Math.Min(seconds, c.BufferSeconds);
                 if (backup) RaiseNotify(ToastKind.Error, L.T("save.blocked"), L.T("save.blocked.d"));
-                else RaiseNotify(ToastKind.Success, L.T("toast.saved"), FormatDuration(seconds) + " · " + folderName);
+                else RaiseNotify(ToastKind.Success, L.T("toast.saved"), FormatDuration(shown) + " · " + folderName);
             }
             catch (Exception ex)
             {
@@ -1509,7 +1518,7 @@ namespace ShRePlay
             lock (sync)
             {
                 if (cfg == null) return;
-                keep = cfg.BufferSeconds / SegmentSeconds + 3;
+                keep = ClipPieces(cfg.BufferSeconds) + 3;
                 // keep pieces the recording still needs; while paused only those up to the pause
                 if (recActive && !(recPaused && recLinkedUpTo >= recIncludeUpTo)) protectFrom = recLinkedUpTo + 1;
             }

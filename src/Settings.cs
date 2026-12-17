@@ -11,6 +11,9 @@ namespace ShRePlay
     {
         public static readonly int[] ResolutionChoices = { 1080, 1440, 2160 };
 
+        /// <summary>Clip length: 30 s to 10 min in 15 s steps (30 s steps up to 1.6.5, those values stay valid).</summary>
+        public const int BufferMin = 30, BufferMax = 600, BufferStep = 15;
+
         public int BufferSeconds = 120;
         public uint HotkeyMods = Native.MOD_ALT;
         public uint HotkeyKey = 0x79;            // F10
@@ -117,7 +120,7 @@ namespace ShRePlay
 
         internal void Validate()
         {
-            if (BufferSeconds < 30 || BufferSeconds > 600 || BufferSeconds % 30 != 0) BufferSeconds = 120;
+            if (BufferSeconds < BufferMin || BufferSeconds > BufferMax || BufferSeconds % BufferStep != 0) BufferSeconds = 120;
             if (Array.IndexOf(ResolutionChoices, Resolution) < 0) Resolution = 1440;
             if (Codec != "h264" && Codec != "hevc") Codec = "h264";
             // key 0 = no hotkey (removed with Backspace)

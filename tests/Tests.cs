@@ -57,12 +57,17 @@ static class Tests
         Check(new Settings().EffectiveSaveFolder.EndsWith("ShRePlay"), "default folder is Videos/ShRePlay: " + new Settings().EffectiveSaveFolder);
         var odd = new Settings(); odd.Parse(new[] { "buffer=630", "language=zz" }); odd.Validate();
         Check(odd.BufferSeconds == 120 && odd.Language == "", "buffer over 10 min / unknown language rejected");
+        var steps = new Settings(); steps.Parse(new[] { "buffer=135" }); steps.Validate();
+        var old30 = new Settings(); old30.Parse(new[] { "buffer=270" }); old30.Validate();
+        var min = new Settings(); min.Parse(new[] { "buffer=15" }); min.Validate();
+        Check(steps.BufferSeconds == 135 && old30.BufferSeconds == 270 && min.BufferSeconds == 120,
+              "clip length in 15 s steps (2:15 kept), old 30 s values still valid, below 30 s rejected");
         L.Set("ru"); string ru = L.Duration(90) + " | " + L.Duration(600) + " | " + L.Duration(30);
-        L.Set("en"); string en = L.Duration(150);
+        L.Set("en"); string en = L.Duration(150) + " | " + L.Duration(135);
         L.Set("es"); string es = L.Duration(150) + " | " + L.T("toast.saved");
         L.Set("en");
         Console.WriteLine("    " + ru + " / " + en + " / " + es);
-        Check(ru == "1 мин 30 сек | 10 мин | 30 сек" && en == "2 min 30 sec" && es == "2 min 30 s | Clip guardado", "durations in 3 languages");
+        Check(ru == "1 мин 30 сек | 10 мин | 30 сек" && en == "2 min 30 sec | 2 min 15 sec" && es == "2 min 30 s | Clip guardado", "durations in 3 languages");
         Check(Settings.HotkeyFormat(Native.MOD_CONTROL | Native.MOD_SHIFT, 0x53) == "Ctrl+Shift+S", "Ctrl+Shift+S text");
         Check(Settings.KeyName(0x31) == "1" && Settings.KeyName(0x7B) == "F12" && Settings.KeyName(0x2D) == "Insert", "key names");
 
@@ -79,6 +84,8 @@ static class Tests
         pick = Recorder.PickSegments(segs.Where(x => x.Index != 70).ToList(), 109, 60, -1);
         Check(pick.Count == 59, "gap in pieces (ffmpeg restart) is tolerated");
         Check(Recorder.FormatDuration(124) == "2:04" && Recorder.FormatDuration(30) == "0:30", "duration text");
+        Check(Recorder.ClipPieces(120) == 60 && Recorder.ClipPieces(135) == 68 && Recorder.ClipPieces(45) == 23
+              && Recorder.ClipPieces(30) == 15 && Recorder.ClipPieces(600) == 300, "odd lengths get one more piece, never less (2:15 = 68 pieces)");
         var cont = new System.Collections.Generic.List<Recorder.Segment> { new Recorder.Segment { Index = 5 }, new Recorder.Segment { Index = 6 } };
         var holes = new System.Collections.Generic.List<Recorder.Segment> { new Recorder.Segment { Index = 5 }, new Recorder.Segment { Index = 9 } };
         Check(!Recorder.HasGaps(cont) && Recorder.HasGaps(holes), "pause leaves a hole in piece numbers");
