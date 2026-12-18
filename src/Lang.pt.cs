@@ -210,6 +210,8 @@ namespace ShRePlay
                 { "border.denied.d", "O Windows não permitiu removê-la: veja a janela do ShRePlay" },
                 { "notice.border", "Durante a captura, o Windows desenha uma borda amarela em volta da tela: o ShRePlay não recebeu permissão para removê-la. Clique em “Abrir…”, ative o ShRePlay na página de bordas de captura de tela e reinicie o ShRePlay." },
                 { "notice.border.btn", "Abrir…" },
+                { "notice.cursor", "Se o ponteiro do mouse some em {0}, é coisa do Windows: enquanto a tela é capturada, ele não desenha o ponteiro sobre um jogo em tela cheia exclusiva. Escolha no jogo o modo janela sem bordas." },
+                { "notice.cursor.fso", "Se o ponteiro do mouse some em {0}, é coisa do Windows: enquanto a tela é capturada, ele não desenha o ponteiro sobre um jogo em tela cheia exclusiva. {0} está com as otimizações de tela inteira desativadas na guia “Compatibilidade”: ative-as de novo (clique com o botão direito no arquivo → Propriedades) ou escolha no jogo o modo janela sem bordas." },
                 { "toast.saved", "Clipe salvo" },
                 { "toast.failed", "Não foi possível salvar o clipe" },
                 { "toast.restarted", "A gravação reiniciou" },

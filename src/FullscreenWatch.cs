@@ -1,0 +1,134 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace ShRePlay
+{
+    /// <summary>
+    /// Notices a game in exclusive fullscreen on the recorded monitor. Windows has a bug there: while Windows Graphics
+    /// Capture runs, it does not draw the mouse pointer over a game in exclusive fullscreen (true exclusive mode, e.g.
+    /// with "Disable fullscreen optimizations" ticked). The pointer is gone on the screen, OBS and Discord do the same,
+    /// and turning cursor capture off changes nothing (microsoft/Windows.UI.Composition-Win32-Samples issue 128).
+    /// ShRePlay cannot make Windows draw it, so it says what to do instead: a line in the log and a notice in the
+    /// settings window. Desktop duplication does not hide the pointer, so nothing is said while ddagrab captures.
+    /// </summary>
+    internal sealed class FullscreenWatch
+    {
+        // SHQueryUserNotificationState
+        const int QUNS_BUSY = 2;                    // a fullscreen window that is not exclusive D3D (borderless game, F11 browser)
+        const int QUNS_RUNNING_D3D_FULL_SCREEN = 3; // a Direct3D game in exclusive fullscreen
+
+        [DllImport("shell32.dll")]
+        static extern int SHQueryUserNotificationState(out int state);     // Windows Vista+
+
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+        const uint MONITOR_DEFAULTTONULL = 0;
+
+        const string LayersKey = @"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+
+        /// <summary>
+        /// File name (cs2.exe) of the game last seen in exclusive fullscreen on the recorded monitor while Windows
+        /// Graphics Capture was running, or null. Cleared once that game is in front there without exclusive
+        /// fullscreen (switched to borderless): then the pointer is back.
+        /// </summary>
+        public string Game { get; private set; }
+
+        /// <summary>Full path of <see cref="Game"/>, for showing it in Explorer.</summary>
+        public string GamePath { get; private set; }
+
+        /// <summary><see cref="Game"/> has "Disable fullscreen optimizations" ticked in its properties.</summary>
+        public bool OptimizationsOff { get; private set; }
+
+        int lastState = -1;
+        IntPtr lastFront = IntPtr.Zero;
+        long lastMonitor;
+        bool lastWgc;
+
+        /// <summary>Called every second. True when <see cref="Game"/> changed (the settings window shows it).</summary>
+        public bool Check(MonitorInfo monitor, bool wgc)
+        {
+            int state;
+            try { if (SHQueryUserNotificationState(out state) != 0) return false; }
+            catch (Exception) { return false; }     // not there (never on Windows 10+), nothing to watch
+            IntPtr front = Native.GetForegroundWindow();
+            long mon = monitor != null ? monitor.Handle : 0;
+            if (state == lastState && front == lastFront && mon == lastMonitor && wgc == lastWgc) return false;
+            bool stateChanged = state != lastState;
+            int wasState = lastState;
+            lastState = state;
+            lastFront = front;
+            lastMonitor = mon;
+            lastWgc = wgc;
+
+            bool onMonitor = front != IntPtr.Zero && mon != 0 && MonitorFromWindow(front, MONITOR_DEFAULTTONULL).ToInt64() == mon;
+            string path = null;
+            if (front != IntPtr.Zero)
+            {
+                uint pid;
+                Native.GetWindowThreadProcessId(front, out pid);
+                if (pid != 0) path = Native.ProcessPath(pid);
+            }
+            string name = path != null ? Path.GetFileName(path) : null;
+            bool exclusive = state == QUNS_RUNNING_D3D_FULL_SCREEN && onMonitor;
+            bool fsoOff = exclusive && path != null && FullscreenOptimizationsOff(path);
+
+            // in the log every time a fullscreen game comes or goes (a line or two per game, not per second): what
+            // Windows reports for it tells later whether the pointer problem could have been there
+            if (stateChanged && (IsFullscreen(state) || IsFullscreen(wasState)))
+                Log.Info("fullscreen: " + Describe(state) + ", in front " + (name ?? "?")
+                         + (onMonitor ? " on the recorded monitor" : " on another monitor")
+                         + (fsoOff ? ", fullscreen optimizations disabled for it" : "")
+                         + (exclusive && wgc ? " (Windows hides the mouse pointer over it while capturing)" : ""));
+
+            if (exclusive && wgc && name != null)
+            {
+                if (name == Game && fsoOff == OptimizationsOff) return false;
+                Game = name;
+                GamePath = path;
+                OptimizationsOff = fsoOff;
+                return true;
+            }
+            if (Game != null && onMonitor && !exclusive && string.Equals(name, Game, StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Info("fullscreen: " + Game + " is in front without exclusive fullscreen now");
+                Game = GamePath = null;
+                OptimizationsOff = false;
+                return true;
+            }
+            return false;
+        }
+
+        static bool IsFullscreen(int state) { return state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN; }
+
+        static string Describe(int state)
+        {
+            switch (state)
+            {
+                case QUNS_RUNNING_D3D_FULL_SCREEN: return "exclusive (Direct3D)";
+                case QUNS_BUSY: return "fullscreen window, not exclusive";
+                default: return "none (state " + state + ")";
+            }
+        }
+
+        /// <summary>"Disable fullscreen optimizations" in the file's Properties → Compatibility (for this user or all).</summary>
+        internal static bool FullscreenOptimizationsOff(string exePath)
+        {
+            foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            {
+                try
+                {
+                    using (RegistryKey k = root.OpenSubKey(LayersKey))
+                    {
+                        string flags = k != null ? k.GetValue(exePath) as string : null;
+                        if (flags != null && flags.IndexOf("DISABLEDXMAXIMIZEDWINDOWEDMODE", StringComparison.OrdinalIgnoreCase) >= 0)
+                            return true;
+                    }
+                }
+                catch (Exception ex) { Log.Error("compatibility flags", ex); }
+            }
+            return false;
+        }
+    }
+}

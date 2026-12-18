@@ -35,6 +35,7 @@ namespace ShRePlay
         readonly HotkeyWindow hotkey = new HotkeyWindow();
         readonly Toast toast = new Toast();
         readonly IdleWatch idle = new IdleWatch();     // "Pause when idle": is anyone at the computer
+        readonly FullscreenWatch fullscreen = new FullscreenWatch();   // a game in exclusive fullscreen: Windows hides the pointer
         readonly SynchronizationContext ui;
         readonly System.Windows.Forms.Timer displayDebounce = new System.Windows.Forms.Timer { Interval = 2500 };
         readonly System.Windows.Forms.Timer stateTimer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -50,6 +51,9 @@ namespace ShRePlay
 
         public Recorder Recorder { get; private set; }
         public Settings CurrentSettings { get { return settings; } }
+
+        /// <summary>A game was in exclusive fullscreen on the recorded monitor while Windows Graphics Capture ran.</summary>
+        public FullscreenWatch Fullscreen { get { return fullscreen; } }
 
         public TrayApp(bool startInTray)
         {
@@ -197,7 +201,11 @@ namespace ShRePlay
             SystemEvents.SessionEnding += OnSessionEnding;
 
             stateTimer.Interval = 1000;
-            stateTimer.Tick += (s, e) => UpdateTrayText();
+            stateTimer.Tick += (s, e) =>
+            {
+                UpdateTrayText();
+                CheckFullscreen();
+            };
             stateTimer.Start();
 
             string taken = TakenHotkey();
@@ -478,6 +486,17 @@ namespace ShRePlay
             MonitorInfo m = Recorder != null ? Recorder.Monitor : null;
             Rectangle area = m != null ? m.Bounds : Screen.PrimaryScreen.Bounds;
             toast.ShowMessage(kind, title, details, area);
+        }
+
+        void CheckFullscreen()
+        {
+            if (Recorder == null) return;
+            try
+            {
+                if (fullscreen.Check(Recorder.Monitor, Recorder.CapturesWithWgc)
+                    && settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshStatus();
+            }
+            catch (Exception ex) { Log.Error("fullscreen check", ex); }
         }
 
         void OnRecorderState()

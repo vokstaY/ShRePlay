@@ -24,6 +24,9 @@ ENGLISH
 - Needs an NVIDIA GeForce GTX 16 / RTX 20 series or newer with driver 610+ (NVENC).
   GTX 10 series and older, AMD and Intel are not supported. In exclusive fullscreen no window can appear over the game, so the
   "Clip saved" notice is hidden there: use borderless mode or turn on the save sound in settings.
+- Mouse pointer gone in a game in exclusive fullscreen (e.g. CS2 in "Fullscreen")? That is a Windows bug: while the
+  screen is captured (ShRePlay, OBS, Discord), Windows does not draw the pointer over such a game. Choose borderless
+  ("fullscreen windowed") in the game, or untick "Disable fullscreen optimizations" in the game's .exe Properties.
 - Problems? Click the bug button in the ShRePlay window (or tray menu -> Report a problem). ShRePlay shows the whole
   report (user name, computer name and microphone names removed) and opens an e-mail to shreplay.support@gmail.com:
   you check it and send it yourself. The app itself never goes online.
@@ -51,6 +54,9 @@ ENGLISH
 - Нужна NVIDIA GeForce GTX 16-й / RTX 20-й серии или новее, драйвер 610+ (NVENC).
   GTX 10-й серии и старше, AMD и Intel не поддерживаются. Поверх игры в эксклюзивном полноэкранном режиме не может
   появиться ни одно окно, поэтому плашку там не видно: играй в «окне без рамки» или включи звук сохранения в настройках.
+- Пропал курсор мыши в игре в эксклюзивном полноэкранном режиме (например, CS2 в режиме «Полноэкранный»)? Это баг
+  Windows: пока идёт захват экрана (ShRePlay, OBS, Discord), она не рисует курсор поверх такой игры. Выбери в игре
+  режим в окне без рамки («Полноэкранный в окне») или сними «Отключить оптимизацию во весь экран» в свойствах .exe игры.
 - Проблемы? Кнопка с жуком в окне ShRePlay (или меню в трее -> «Сообщить об ошибке»). ShRePlay покажет весь отчёт
   (имя пользователя, имя компьютера и названия микрофонов убраны) и откроет письмо на shreplay.support@gmail.com:
   проверяешь и отправляешь сам. Само приложение в интернет не выходит.
@@ -78,6 +84,9 @@ ESPAÑOL
 - Necesita una NVIDIA GeForce GTX serie 16 / RTX serie 20 o posterior con controlador 610+ (NVENC).
   La serie GTX 10 y anteriores, AMD e Intel no son compatibles. En pantalla completa exclusiva ninguna ventana puede verse sobre el
   juego: usa ventana sin bordes o activa el sonido de guardado en los ajustes.
+- ¿Desaparece el puntero del ratón en un juego en pantalla completa exclusiva (p. ej. CS2 en "Pantalla completa")? Es un
+  fallo de Windows: mientras se captura la pantalla (ShRePlay, OBS, Discord), no dibuja el puntero sobre ese juego. Elige
+  en el juego ventana sin bordes o vuelve a activar las optimizaciones de pantalla completa en las Propiedades del .exe.
 - ¿Problemas? Pulsa el botón del insecto en la ventana de ShRePlay (o menú de la bandeja -> Informar de un problema). ShRePlay
   muestra todo el informe (sin tu nombre de usuario, el nombre del equipo ni los micrófonos) y abre un correo a
   shreplay.support@gmail.com: lo revisas y lo envías tú. La app nunca se conecta a internet.

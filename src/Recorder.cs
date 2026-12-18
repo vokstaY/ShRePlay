@@ -117,6 +117,9 @@ namespace ShRePlay
 
         public MonitorInfo Monitor { get { lock (sync) return mon; } }
 
+        /// <summary>ffmpeg runs and captures through Windows Graphics Capture (not the desktop duplication fallback).</summary>
+        public bool CapturesWithWgc { get { lock (sync) return ff != null && !HasExited(ff) && !useDda; } }
+
         /// <summary>ffmpeg is running and keeps writing video (a new 2-second piece appeared within the last seconds).</summary>
         public bool IsRecording
         {

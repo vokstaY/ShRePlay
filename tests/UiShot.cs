@@ -40,6 +40,16 @@ static class UiShot
             var rec = new Recorder("ffmpeg");
             if (args[1] == "blocked") typeof(Recorder).GetProperty("BlockedFolder").SetValue(rec, @"C:\Users\Mykola\Videos\ShRePlay");
             if (args[1] == "border") typeof(TrayApp).GetProperty("BorderDenied").SetValue(app, true);
+            // "cursor": a game was in exclusive fullscreen (Windows hides the pointer); "cursor-fso": and its
+            // "Disable fullscreen optimizations" is ticked (button shows the file)
+            if (args[1].StartsWith("cursor"))
+            {
+                var fs = new FullscreenWatch();
+                typeof(FullscreenWatch).GetProperty("Game").SetValue(fs, "cs2.exe");
+                typeof(FullscreenWatch).GetProperty("GamePath").SetValue(fs, @"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe");
+                typeof(FullscreenWatch).GetProperty("OptimizationsOff").SetValue(fs, args[1] == "cursor-fso");
+                SetF(app, "fullscreen", fs);
+            }
             if (args[1] == "temp")
             {
                 // temporary files on D:, which is not plugged in: notice + the chosen folder in the box
@@ -61,7 +71,8 @@ static class UiShot
             }
             bool idle = args[1] == "settings" || args[1] == "changed" || args[1] == "saved"      // not recording a video
                         || args[1].StartsWith("ram") || args[1] == "idle";
-            if (!idle && args[1] != "blocked" && args[1] != "border" && args[1] != "temp" && !args[1].StartsWith("report"))
+            if (!idle && args[1] != "blocked" && args[1] != "border" && args[1] != "temp" && !args[1].StartsWith("report")
+                && !args[1].StartsWith("cursor"))
             {
                 SetF(rec, "recActive", true);
                 SetF(rec, "recStartedUtc", DateTime.UtcNow.AddSeconds(-83));
