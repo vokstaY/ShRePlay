@@ -141,7 +141,7 @@ namespace ShRePlay
             {
                 if (id == HotkeyWindow.RecordId) ToggleRecording();
                 else if (id == HotkeyWindow.PauseId) TogglePause();
-                else if (id == HotkeyWindow.ShowId) ShowSettings();
+                else if (id == HotkeyWindow.ShowId) ToggleWindow();
                 else SaveClip();
             };
             RegisterHotkey();
@@ -413,6 +413,34 @@ namespace ShRePlay
             settingsForm.Activate();
             settingsForm.BringToFront();
             Native.SetForegroundWindow(settingsForm.Handle);
+        }
+
+        /// <summary>
+        /// The "show this window" hotkey (Alt+Z): opens the window, and closes it again when it is the window in front,
+        /// like a toggle. Closing is what the X does: ShRePlay stays in the tray and keeps recording, and changes not
+        /// saved are asked about. Open but behind other windows or minimized, it comes to the front instead.
+        /// </summary>
+        public void ToggleWindow()
+        {
+            if (WindowInFront())
+            {
+                Log.Info("show hotkey: the window is in front, closing it");
+                settingsForm.Close();
+            }
+            else ShowSettings();
+        }
+
+        /// <summary>The window the keyboard goes to now (tests put their own answer here).</summary>
+        internal static Func<IntPtr> ForegroundWindow = () => Native.GetForegroundWindow();
+
+        /// <summary>The window is open and is the active one, the one the keyboard goes to.</summary>
+        bool WindowInFront()
+        {
+            SettingsForm f = settingsForm;
+            if (f == null || f.IsDisposed || !f.Visible || f.WindowState == FormWindowState.Minimized) return false;
+            try { return ForegroundWindow() == f.Handle; }
+            catch (DllNotFoundException) { return Form.ActiveForm == f; }      // mono on Linux (tests)
+            catch (EntryPointNotFoundException) { return Form.ActiveForm == f; }
         }
 
         /// <summary>Returns an error to show, or null when everything was applied.</summary>

@@ -6,7 +6,8 @@ ENGLISH
   (ShRePlayCapture.exe must stay next to it: that is FFmpeg, it records the screen). If Windows shows "Windows protected your PC",
   click "More info" -> "Run anyway" (the app is not code-signed).
 - Turn off Instant Replay in the NVIDIA App, otherwise both apps grab Alt+F10. Alt+Z (show the
-  ShRePlay window) is also the NVIDIA overlay key: turn the overlay off or pick another key.
+  ShRePlay window; pressed again while it is in front, it closes it) is also the NVIDIA overlay key: turn the
+  overlay off or pick another key.
 - Alt+F9 starts/stops a regular recording (recovered automatically if the PC crashes).
   Alt+P pauses/resumes it; resuming also keeps about 2 seconds before the press.
 - The same actions are buttons in the ShRePlay window; the gear at the top right opens the settings.
@@ -32,7 +33,8 @@ ENGLISH
   (ShRePlayCapture.exe должен лежать рядом: это FFmpeg, он записывает экран). Если Windows пишет «Система Windows защитила ваш
   компьютер» — «Подробнее» -> «Выполнить в любом случае» (программа не подписана).
 - Выключи «Мгновенный повтор» в NVIDIA App, иначе Alt+F10 ловят обе программы. Alt+Z (открыть
-  окно ShRePlay) — это ещё и клавиша оверлея NVIDIA: выключи оверлей или выбери другую.
+  окно ShRePlay; если оно уже открыто и активно — закрыть) — это ещё и клавиша оверлея NVIDIA: выключи оверлей
+  или выбери другую.
 - Alt+F9 — начать/остановить обычную запись (если ПК упадёт, она восстановится при запуске).
   Alt+P — пауза/продолжить; при продолжении сохраняются и ~2 секунды до нажатия.
 - Всё это есть и кнопками в окне ShRePlay; шестерёнка справа вверху открывает настройки.
@@ -58,7 +60,8 @@ ESPAÑOL
   (ShRePlayCapture.exe debe quedarse al lado: es FFmpeg, graba la pantalla). Si Windows muestra "Windows protegió su PC",
   pulsa "Más información" -> "Ejecutar de todas formas" (la app no está firmada).
 - Desactiva la repetición instantánea en NVIDIA App; si no, ambas usan Alt+F10. Alt+Z (mostrar la
-  ventana de ShRePlay) es también la tecla de la superposición de NVIDIA: desactívala o elige otra.
+  ventana de ShRePlay; si ya está abierta y activa, la cierra) es también la tecla de la superposición de NVIDIA:
+  desactívala o elige otra.
 - Alt+F9 inicia/detiene una grabación normal (se recupera si el PC se bloquea).
   Alt+P la pausa/reanuda; al reanudar también se guardan unos 2 segundos anteriores.
 - Las mismas acciones están como botones en la ventana de ShRePlay; el engranaje arriba a la derecha abre los ajustes.
