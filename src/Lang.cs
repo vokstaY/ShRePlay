@@ -423,6 +423,10 @@ namespace ShRePlay
                 "While capturing, Windows draws a yellow border around the screen: ShRePlay was not allowed to remove it. Click “Open…”, turn ShRePlay on under Screenshot borders, then restart ShRePlay.",
                 "Durante la captura Windows dibuja un borde amarillo alrededor de la pantalla: ShRePlay no tiene permiso para quitarlo. Pulsa «Abrir…», activa ShRePlay en la página de bordes de captura y reinicia ShRePlay." } },
             { "notice.border.btn", new[] { "Открыть…", "Open…", "Abrir…" } },
+            { "notice.cursor.fso", new[] {
+                "Если в {0} пропадает курсор мыши, это Windows: пока идёт захват экрана, она не рисует курсор поверх игры в эксклюзивном полноэкранном режиме. У {0} на вкладке «Совместимость» стоит «Отключить оптимизацию во весь экран»: сними эту галочку (правый щелчок по файлу → Свойства) или выбери в игре режим в окне без рамки.",
+                "If the mouse pointer disappears in {0}, it's Windows: while the screen is being captured, it doesn't draw the pointer over a game in exclusive fullscreen. {0} has “Disable fullscreen optimizations” ticked on its Compatibility tab: untick it (right-click the file → Properties) or choose borderless mode in the game.",
+                "Si el puntero del ratón desaparece en {0}, es cosa de Windows: mientras se captura la pantalla, no dibuja el puntero sobre un juego en pantalla completa exclusiva. {0} tiene desactivadas las optimizaciones de pantalla completa en la pestaña «Compatibilidad»: vuelve a activarlas (clic derecho en el archivo → Propiedades) o elige en el juego el modo ventana sin bordes." } },
             { "toast.saved", new[] { "Клип сохранён", "Clip saved", "Clip guardado" } },
             { "toast.failed", new[] { "Не удалось сохранить клип", "Couldn't save the clip", "No se pudo guardar el clip" } },
             { "toast.restarted", new[] { "Запись перезапустилась", "Recording restarted", "La grabación se reinició" } },

@@ -94,19 +94,20 @@ static class Tests
               "remux closes pause gaps only for recordings with holes");
 
         Console.WriteLine("Command line");
-        string a = Recorder.BuildArgs(false, 1, 65537, true, 1920, 1080, true, 1765758000123456L, 1765758012500000L, "ShRePlay_1_1", 7, @"C:\buf\seg_%08d.ts");
+        string a = Recorder.BuildArgs(false, 1, 65537, 1920, 1080, true, 1765758000123456L, 1765758012500000L, "ShRePlay_1_1", 7, @"C:\buf\seg_%08d.ts");
         Console.WriteLine("    " + a);
         Check(a.Contains("-itsoffset -1765758000.123456 "), "video offset = -origin, exact microseconds");
         Check(a.Contains("-itsoffset 12.376544 "), "audio offset = launch - origin");
         Check(a.Contains("gfxcapture=hmonitor=65537:") && a.Contains(":width=1920:height=1080:resize_mode=scale:scale_mode=bicubic") && !a.Contains("ddagrab"), "downscale via Windows Graphics Capture on the selected monitor");
-        string w = Recorder.BuildArgs(false, 0, 99, false, 1920, 1080, false, 1000000L, 3000000L, "p", 0, "s");
-        Check(w.Contains("\"gfxcapture=hmonitor=99:max_framerate=60:capture_cursor=1\"") && w.Contains("-xerror"), "native size via Windows Graphics Capture, exact copy; -xerror");
+        string w = Recorder.BuildArgs(false, 0, 99, 2560, 1440, false, 1000000L, 3000000L, "p", 0, "s");
+        Check(w.Contains("\"gfxcapture=hmonitor=99:max_framerate=60:capture_cursor=1:width=2560:height=1440:resize_mode=scale:scale_mode=bicubic\"") && w.Contains("-xerror"),
+              "native size via Windows Graphics Capture, picture size fixed (a game's resolution is stretched to it); -xerror");
         Check(w.Contains(" -r 60 ") && !w.Contains("fps_mode") && !w.Contains("setpts"), "constant 60 fps (exact 2 s pieces)");
         Check(Recorder.ScaledWidth(2560, 1440, 1080) == 1920 && Recorder.ScaledWidth(3440, 1440, 1080) == 2580 && Recorder.ScaledWidth(1920, 1200, 1080) == 1728, "scaled width keeps aspect, even");
         Check(a.Contains("hevc_nvenc") && a.Contains("-b:v 14M -maxrate 21M"), "HEVC 1080p bitrate");
         Check(a.Contains("-segment_start_number 7"), "continues numbering");
         Check(!a.Contains("thread_queue_size") && a.Contains("-f f32le -ar 48000 -ch_layout stereo -i"), "audio input uses only input options (ffmpeg 8 rule)");
-        string b = Recorder.BuildArgs(true, 0, 0, false, 2560, 1440, false, 1000000L, 3000000L, "p", 0, "s");
+        string b = Recorder.BuildArgs(true, 0, 0, 2560, 1440, false, 1000000L, 3000000L, "p", 0, "s");
         Check(b.Contains("ddagrab=output_idx=0:framerate=60") && !b.Contains("gfxcapture") && b.Contains("h264_nvenc") && b.Contains("-b:v 32M -maxrate 48M") && b.Contains("-preset p4") && b.Contains("-multipass disabled") && !b.Contains("lookahead") && b.Contains("-stats -stats_period 2"), "native 1440p H.264");
         Check(Recorder.MegabytesPerMinute(false, 1440) == 241 && Recorder.MegabytesPerMinute(true, 1440) == 166, "size estimate");
 
@@ -129,6 +130,34 @@ static class Tests
         };
         Check(Monitors.Pick(mons, @"\\?\DISPLAY#ACI27F1#5&2") == mons[1] && Monitors.Pick(mons, @"\\.\DISPLAY7") == mons[1]
               && Monitors.Pick(mons, @"\\.\DISPLAY2") == mons[0], "monitor chosen by its own id, renamed DISPLAYn falls back to main");
+        {
+            // display settings changed: what happens to the capture (log of 15.12.2026: game at 1440×1080 on the same HMONITOR)
+            System.Func<int, int, int, int, MonitorInfo> m = (x, y, wd, ht) => new MonitorInfo
+            {
+                DeviceName = @"\\.\DISPLAY1", DevicePath = @"\\?\DISPLAY#SAM7392#5&1", Handle = 55772629, Rotation = 1,
+                Bounds = new System.Drawing.Rectangle(x, y, wd, ht),
+            };
+            var start = new System.Drawing.Size(2560, 1440);
+            MonitorInfo desk = m(0, 0, 2560, 1440), game = m(0, 0, 1440, 1080);
+            Check(Recorder.Classify(desk, m(0, 0, 2560, 1440), start, false, false) == Recorder.DisplayChange.Same, "nothing changed: capture goes on");
+            Check(Recorder.Classify(desk, game, start, false, true) == Recorder.DisplayChange.Follow
+                  && Recorder.Classify(game, m(0, 0, 2560, 1440), start, false, false) == Recorder.DisplayChange.Follow,
+                  "game in fullscreen switches the resolution and back: capture and buffer stay");
+            Check(Recorder.Classify(desk, m(0, 0, 1920, 1080), start, false, false) == Recorder.DisplayChange.Restart,
+                  "new desktop resolution with no fullscreen program in front: restart at the new size");
+            Check(Recorder.Classify(desk, m(1280, 0, 2560, 1440), start, false, false) == Recorder.DisplayChange.Follow,
+                  "only moved (another monitor changed): capture goes on");
+            Check(Recorder.Classify(desk, game, start, true, true) == Recorder.DisplayChange.Restart, "desktop duplication cannot follow a new size");
+            MonitorInfo other = m(0, 0, 1920, 1080); other.Handle = 383388515; other.DevicePath = @"\\?\DISPLAY#ACI27F1#5&2";
+            MonitorInfo turned = m(0, 0, 1440, 2560); turned.Rotation = 2;
+            MonitorInfo renamed = m(0, 0, 2560, 1440); renamed.DeviceName = @"\\.\DISPLAY6";
+            Check(Recorder.Classify(desk, other, start, false, true) == Recorder.DisplayChange.Restart
+                  && Recorder.Classify(desk, turned, start, false, true) == Recorder.DisplayChange.Restart
+                  && Recorder.Classify(desk, renamed, start, false, false) == Recorder.DisplayChange.Restart
+                  && Recorder.Classify(desk, null, start, false, false) == Recorder.DisplayChange.Restart
+                  && Recorder.Classify(null, desk, start, false, false) == Recorder.DisplayChange.Restart,
+                  "another screen, turned, renamed, unplugged: restart");
+        }
         Console.WriteLine("ffmpeg errors / two GPUs");
         L.Set("ru");
         Check(Recorder.ExplainFfmpeg(new[] { "x", "[h264_nvenc @ 0] Driver does not support the required nvenc API version. Required: 13.1 Found: 13.0" }) == L.T("ff.driver")

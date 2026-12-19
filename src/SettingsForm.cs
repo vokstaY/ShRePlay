@@ -74,6 +74,7 @@ namespace ShRePlay
         readonly Label notice = MakeLabel("", false);
         readonly Button noticeButton = MakeButton(false);
         string noticeUri;
+        string noticeSelect;    // or a file the notice's button shows in Explorer
         readonly Button change = MakeButton(false), open = MakeButton(false), reset = MakeButton(false);
         readonly Button tempChange = MakeButton(false), tempOpen = MakeButton(false), tempReset = MakeButton(false);
         readonly SteadyButton save = StyleButton(new SteadyButton(), true);     // "Save" / "Saved ✓", one width
@@ -332,6 +333,12 @@ namespace ShRePlay
             AddFull(footer, notice, new Padding(0, 2, 0, 6));
             noticeButton.Click += (s, e) =>
             {
+                if (noticeSelect != null)
+                {
+                    try { Process.Start("explorer.exe", "/select,\"" + noticeSelect + "\""); }
+                    catch (Exception ex) { Log.Error("show " + noticeSelect, ex); }
+                    return;
+                }
                 if (noticeUri == null) return;
                 try { Process.Start(new ProcessStartInfo(noticeUri) { UseShellExecute = true }); }
                 catch (Exception ex) { Log.Error("open " + noticeUri, ex); }
@@ -1504,7 +1511,7 @@ namespace ShRePlay
             error.Text = err ?? "";
             error.Visible = !string.IsNullOrEmpty(err);
 
-            string text = null, button = null, uri = null;
+            string text = null, button = null, uri = null, select = null;
             if (r.BlockedFolder != null)
             {
                 text = L.F("notice.cfa", r.BlockedFolder, Recorder.BackupRoot);
@@ -1525,10 +1532,19 @@ namespace ShRePlay
                 button = L.T("notice.border.btn");
                 uri = CaptureAccess.BorderSettingsUri;
             }
+            else if (app.Fullscreen != null && app.Fullscreen.Game != null)
+            {
+                // a game in exclusive fullscreen with "Disable fullscreen optimizations": Windows hides the mouse
+                // pointer over it while it captures the screen; the button shows the exe (right-click → Properties)
+                text = L.F("notice.cursor.fso", app.Fullscreen.Game);
+                button = L.T("report.show");
+                select = app.Fullscreen.GamePath;
+            }
             bool changed = (text != null) != notice.Visible || (text != null && text != notice.Text);
             notice.Text = text ?? "";
             noticeButton.Text = button ?? "";
             noticeUri = uri;
+            noticeSelect = select;
             notice.Visible = text != null;
             noticeButton.Visible = text != null && button != null;
             if (changed && IsHandleCreated && Visible) FitToScreen(false);

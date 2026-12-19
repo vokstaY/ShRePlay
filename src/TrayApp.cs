@@ -35,6 +35,7 @@ namespace ShRePlay
         readonly HotkeyWindow hotkey = new HotkeyWindow();
         readonly Toast toast = new Toast();
         readonly IdleWatch idle = new IdleWatch();     // "Pause when idle": is anyone at the computer
+        readonly FullscreenWatch fullscreen = new FullscreenWatch();   // a game in exclusive fullscreen: Windows hides the pointer
         readonly SynchronizationContext ui;
         readonly System.Windows.Forms.Timer displayDebounce = new System.Windows.Forms.Timer { Interval = 2500 };
         readonly System.Windows.Forms.Timer stateTimer = new System.Windows.Forms.Timer { Interval = 2000 };
@@ -50,6 +51,9 @@ namespace ShRePlay
 
         public Recorder Recorder { get; private set; }
         public Settings CurrentSettings { get { return settings; } }
+
+        /// <summary>A game was in exclusive fullscreen on the recorded monitor while Windows Graphics Capture ran.</summary>
+        public FullscreenWatch Fullscreen { get { return fullscreen; } }
 
         public TrayApp(bool startInTray)
         {
@@ -183,11 +187,11 @@ namespace ShRePlay
             displayDebounce.Tick += (s, e) =>
             {
                 displayDebounce.Stop();
-                // Restart only if the recorded monitor really changed (resolution, position, unplugged).
-                // A game briefly switching modes is handled by the recorder itself and keeps the buffer.
+                // Restart only if the recorded monitor really changed (another screen, turned, unplugged, a new desktop
+                // resolution). A fullscreen game switching the monitor to its own resolution and back keeps the capture
+                // and the buffer: the picture keeps its size (Recorder.FollowDisplayChange).
                 MonitorInfo now = Monitors.Pick(Monitors.Enumerate(), settings.MonitorDevice);
-                MonitorInfo was = Recorder.Monitor;
-                if (now == null || was == null || now.DeviceName != was.DeviceName || now.Bounds != was.Bounds || now.DxgiIndex != was.DxgiIndex)
+                if (!Recorder.FollowDisplayChange(now, FullscreenWatch.FullscreenInFront(now)))
                 {
                     Log.Info("recorded monitor changed, restarting capture");
                     Recorder.Start(settings);
@@ -197,7 +201,11 @@ namespace ShRePlay
             SystemEvents.SessionEnding += OnSessionEnding;
 
             stateTimer.Interval = 1000;
-            stateTimer.Tick += (s, e) => UpdateTrayText();
+            stateTimer.Tick += (s, e) =>
+            {
+                UpdateTrayText();
+                CheckFullscreen();
+            };
             stateTimer.Start();
 
             string taken = TakenHotkey();
@@ -478,6 +486,17 @@ namespace ShRePlay
             MonitorInfo m = Recorder != null ? Recorder.Monitor : null;
             Rectangle area = m != null ? m.Bounds : Screen.PrimaryScreen.Bounds;
             toast.ShowMessage(kind, title, details, area);
+        }
+
+        void CheckFullscreen()
+        {
+            if (Recorder == null) return;
+            try
+            {
+                if (fullscreen.Check(Recorder.Monitor, Recorder.CapturesWithWgc)
+                    && settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshStatus();
+            }
+            catch (Exception ex) { Log.Error("fullscreen check", ex); }
         }
 
         void OnRecorderState()
