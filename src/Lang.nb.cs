@@ -210,7 +210,6 @@ namespace ShRePlay
                 { "border.denied.d", "Windows tillot ikke å fjerne den — se ShRePlay-vinduet" },
                 { "notice.border", "Under opptak tegner Windows en gul ramme rundt skjermen: ShRePlay fikk ikke lov til å fjerne den. Klikk «Åpne…», slå på ShRePlay på siden om rammer for skjermbilder og start ShRePlay på nytt." },
                 { "notice.border.btn", "Åpne…" },
-                { "notice.cursor", "Hvis musepekeren forsvinner i {0}, er det Windows: mens skjermen tas opp, tegner den ikke pekeren over et spill i eksklusiv fullskjerm. Velg vindusmodus uten kant i spillet." },
                 { "notice.cursor.fso", "Hvis musepekeren forsvinner i {0}, er det Windows: mens skjermen tas opp, tegner den ikke pekeren over et spill i eksklusiv fullskjerm. {0} har fullskjermoptimalisering slått av i fanen «Kompatibilitet»: slå den på igjen (høyreklikk på filen → Egenskaper) eller velg vindusmodus uten kant i spillet." },
                 { "toast.saved", "Klipp lagret" },
                 { "toast.failed", "Kunne ikke lagre klippet" },

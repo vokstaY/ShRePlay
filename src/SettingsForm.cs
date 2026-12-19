@@ -1534,15 +1534,11 @@ namespace ShRePlay
             }
             else if (app.Fullscreen != null && app.Fullscreen.Game != null)
             {
-                // Windows hides the mouse pointer over a game in exclusive fullscreen while it captures the screen
-                FullscreenWatch fs = app.Fullscreen;
-                if (fs.OptimizationsOff && fs.GamePath != null)
-                {
-                    text = L.F("notice.cursor.fso", fs.Game);
-                    button = L.T("report.show");
-                    select = fs.GamePath;
-                }
-                else text = L.F("notice.cursor", fs.Game);
+                // a game in exclusive fullscreen with "Disable fullscreen optimizations": Windows hides the mouse
+                // pointer over it while it captures the screen; the button shows the exe (right-click → Properties)
+                text = L.F("notice.cursor.fso", app.Fullscreen.Game);
+                button = L.T("report.show");
+                select = app.Fullscreen.GamePath;
             }
             bool changed = (text != null) != notice.Visible || (text != null && text != notice.Text);
             notice.Text = text ?? "";

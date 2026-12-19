@@ -210,7 +210,6 @@ namespace ShRePlay
                 { "border.denied.d", "Windows hat das Entfernen nicht erlaubt — siehe ShRePlay-Fenster" },
                 { "notice.border", "Während der Aufnahme zeichnet Windows einen gelben Rahmen um den Bildschirm: ShRePlay durfte ihn nicht entfernen. Klicke auf „Öffnen…“, schalte ShRePlay auf der Seite für Rahmen bei Bildschirmaufnahmen ein und starte ShRePlay neu." },
                 { "notice.border.btn", "Öffnen…" },
-                { "notice.cursor", "Wenn der Mauszeiger in {0} verschwindet, liegt es an Windows: Während der Bildschirm aufgenommen wird, zeichnet es den Zeiger nicht über einem Spiel im exklusiven Vollbild. Wähle im Spiel den randlosen Fenstermodus." },
                 { "notice.cursor.fso", "Wenn der Mauszeiger in {0} verschwindet, liegt es an Windows: Während der Bildschirm aufgenommen wird, zeichnet es den Zeiger nicht über einem Spiel im exklusiven Vollbild. Bei {0} sind auf der Registerkarte „Kompatibilität“ die Vollbildoptimierungen deaktiviert: Schalte sie wieder ein (Rechtsklick auf die Datei → Eigenschaften) oder wähle im Spiel den randlosen Fenstermodus." },
                 { "toast.saved", "Clip gespeichert" },
                 { "toast.failed", "Clip konnte nicht gespeichert werden" },

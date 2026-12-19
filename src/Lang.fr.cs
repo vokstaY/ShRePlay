@@ -210,7 +210,6 @@ namespace ShRePlay
                 { "border.denied.d", "Windows n'a pas permis de la retirer — voir la fenêtre de ShRePlay" },
                 { "notice.border", "Pendant la capture, Windows dessine une bordure jaune autour de l'écran : ShRePlay n'a pas été autorisé à la retirer. Cliquez sur « Ouvrir… », activez ShRePlay sur la page des bordures de capture d'écran, puis redémarrez ShRePlay." },
                 { "notice.border.btn", "Ouvrir…" },
-                { "notice.cursor", "Si le pointeur de la souris disparaît dans {0}, c'est Windows : pendant la capture de l'écran, il ne dessine pas le pointeur au-dessus d'un jeu en plein écran exclusif. Choisissez le mode fenêtré sans bordure dans le jeu." },
                 { "notice.cursor.fso", "Si le pointeur de la souris disparaît dans {0}, c'est Windows : pendant la capture de l'écran, il ne dessine pas le pointeur au-dessus d'un jeu en plein écran exclusif. Dans l'onglet « Compatibilité » de {0}, les optimisations du plein écran sont désactivées : réactivez-les (clic droit sur le fichier → Propriétés) ou choisissez le mode fenêtré sans bordure dans le jeu." },
                 { "toast.saved", "Clip sauvegardé" },
                 { "toast.failed", "Impossible de sauvegarder le clip" },

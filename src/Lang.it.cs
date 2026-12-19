@@ -210,7 +210,6 @@ namespace ShRePlay
                 { "border.denied.d", "Windows non ha permesso di toglierlo: guarda la finestra di ShRePlay" },
                 { "notice.border", "Durante la cattura Windows disegna un bordo giallo intorno allo schermo: ShRePlay non ha il permesso di toglierlo. Fai clic su «Apri…», attiva ShRePlay nella pagina dei bordi delle catture di schermo e riavvia ShRePlay." },
                 { "notice.border.btn", "Apri…" },
-                { "notice.cursor", "Se il puntatore del mouse sparisce in {0}, è colpa di Windows: mentre lo schermo viene catturato, non disegna il puntatore sopra un gioco a schermo intero esclusivo. Scegli nel gioco la modalità finestra senza bordi." },
                 { "notice.cursor.fso", "Se il puntatore del mouse sparisce in {0}, è colpa di Windows: mentre lo schermo viene catturato, non disegna il puntatore sopra un gioco a schermo intero esclusivo. {0} ha le ottimizzazioni schermo intero disattivate nella scheda «Compatibilità»: riattivale (clic destro sul file → Proprietà) o scegli nel gioco la modalità finestra senza bordi." },
                 { "toast.saved", "Clip salvata" },
                 { "toast.failed", "Impossibile salvare la clip" },
