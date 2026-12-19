@@ -30,8 +30,8 @@ namespace ShRePlay
 
         /// <summary>
         /// File name (cs2.exe) of the game last seen in exclusive fullscreen on the recorded monitor while Windows
-        /// Graphics Capture was running, or null. Cleared once that game is in front there without exclusive
-        /// fullscreen (switched to borderless): then the pointer is back.
+        /// Graphics Capture was running, or null. Cleared once that game has been in front there for a while without
+        /// exclusive fullscreen (switched to borderless): then the pointer is back.
         /// </summary>
         public string Game { get; private set; }
 
@@ -41,10 +41,18 @@ namespace ShRePlay
         /// <summary><see cref="Game"/> has "Disable fullscreen optimizations" ticked in its properties.</summary>
         public bool OptimizationsOff { get; private set; }
 
+        /// <summary>How long the game has to be in front without exclusive fullscreen before the notice goes:
+        /// Alt+Tab passes through that state for a second on its way back into the game.</summary>
+        internal static readonly TimeSpan AwayBeforeClear = TimeSpan.FromSeconds(10);
+
         int lastState = -1;
         IntPtr lastFront = IntPtr.Zero;
         long lastMonitor;
         bool lastWgc;
+        // what the last change showed: is the window in front on the recorded monitor, its file, exclusive fullscreen
+        bool frontOnMonitor, frontExclusive;
+        string frontName;
+        DateTime awaySince = DateTime.MinValue;
 
         /// <summary>Called every second. True when <see cref="Game"/> changed (the settings window shows it).</summary>
         public bool Check(MonitorInfo monitor, bool wgc)
@@ -54,50 +62,79 @@ namespace ShRePlay
             catch (Exception) { return false; }     // not there (never on Windows 10+), nothing to watch
             IntPtr front = Native.GetForegroundWindow();
             long mon = monitor != null ? monitor.Handle : 0;
-            if (state == lastState && front == lastFront && mon == lastMonitor && wgc == lastWgc) return false;
-            bool stateChanged = state != lastState;
-            int wasState = lastState;
-            lastState = state;
-            lastFront = front;
-            lastMonitor = mon;
-            lastWgc = wgc;
-
-            bool onMonitor = front != IntPtr.Zero && mon != 0 && MonitorFromWindow(front, MONITOR_DEFAULTTONULL).ToInt64() == mon;
-            string path = null;
-            if (front != IntPtr.Zero)
+            if (state != lastState || front != lastFront || mon != lastMonitor || wgc != lastWgc)
             {
-                uint pid;
-                Native.GetWindowThreadProcessId(front, out pid);
-                if (pid != 0) path = Native.ProcessPath(pid);
-            }
-            string name = path != null ? Path.GetFileName(path) : null;
-            bool exclusive = state == QUNS_RUNNING_D3D_FULL_SCREEN && onMonitor;
-            bool fsoOff = exclusive && path != null && FullscreenOptimizationsOff(path);
+                bool stateChanged = state != lastState;
+                int wasState = lastState;
+                lastState = state;
+                lastFront = front;
+                lastMonitor = mon;
+                lastWgc = wgc;
 
-            // in the log every time a fullscreen game comes or goes (a line or two per game, not per second): what
-            // Windows reports for it tells later whether the pointer problem could have been there
-            if (stateChanged && (IsFullscreen(state) || IsFullscreen(wasState)))
-                Log.Info("fullscreen: " + Describe(state) + ", in front " + (name ?? "?")
-                         + (onMonitor ? " on the recorded monitor" : " on another monitor")
-                         + (fsoOff ? ", fullscreen optimizations disabled for it" : "")
-                         + (exclusive && wgc ? " (Windows hides the mouse pointer over it while capturing)" : ""));
+                bool onMonitor = front != IntPtr.Zero && mon != 0 && MonitorFromWindow(front, MONITOR_DEFAULTTONULL).ToInt64() == mon;
+                string path = null;
+                if (front != IntPtr.Zero)
+                {
+                    uint pid;
+                    Native.GetWindowThreadProcessId(front, out pid);
+                    if (pid != 0) path = Native.ProcessPath(pid);
+                }
+                string name = path != null ? Path.GetFileName(path) : null;
+                bool exclusive = state == QUNS_RUNNING_D3D_FULL_SCREEN && onMonitor;
+                bool fsoOff = exclusive && path != null && FullscreenOptimizationsOff(path);
 
-            if (exclusive && wgc && name != null)
-            {
-                if (name == Game && fsoOff == OptimizationsOff) return false;
-                Game = name;
-                GamePath = path;
-                OptimizationsOff = fsoOff;
-                return true;
+                // in the log every time a fullscreen game comes or goes (a line or two per game, not per second): what
+                // Windows reports for it tells later whether the pointer problem could have been there
+                if (stateChanged && (IsFullscreen(state) || IsFullscreen(wasState)))
+                    Log.Info("fullscreen: " + Describe(state) + ", in front " + (name ?? "?")
+                             + (onMonitor ? " on the recorded monitor" : " on another monitor")
+                             + (fsoOff ? ", fullscreen optimizations disabled for it" : "")
+                             + (exclusive && wgc ? " (Windows hides the mouse pointer over it while capturing)" : ""));
+
+                frontOnMonitor = onMonitor;
+                frontExclusive = exclusive;
+                frontName = name;
+                if (exclusive && wgc && name != null) return Seen(name, path, fsoOff);
             }
-            if (Game != null && onMonitor && !exclusive && string.Equals(name, Game, StringComparison.OrdinalIgnoreCase))
-            {
-                Log.Info("fullscreen: " + Game + " is in front without exclusive fullscreen now");
-                Game = GamePath = null;
-                OptimizationsOff = false;
-                return true;
-            }
-            return false;
+            return Update(DateTime.UtcNow);
+        }
+
+        /// <summary>A game in exclusive fullscreen on the recorded monitor while Windows Graphics Capture runs.</summary>
+        internal bool Seen(string name, string path, bool fsoOff)
+        {
+            awaySince = DateTime.MinValue;
+            if (name == Game && fsoOff == OptimizationsOff) return false;
+            Game = name;
+            GamePath = path;
+            OptimizationsOff = fsoOff;
+            return true;
+        }
+
+        /// <summary>For tests: what the window in front is now (see <see cref="Check"/>).</summary>
+        internal void SetFront(bool onMonitor, bool exclusive, string name)
+        {
+            frontOnMonitor = onMonitor;
+            frontExclusive = exclusive;
+            frontName = name;
+        }
+
+        /// <summary>
+        /// The notice goes once the game has been in front on the recorded monitor without exclusive fullscreen for
+        /// <see cref="AwayBeforeClear"/> (switched to borderless or windowed). Another window in front (Alt+Tab to
+        /// the desktop) keeps it: the game will be exclusive again when it is back.
+        /// </summary>
+        internal bool Update(DateTime now)
+        {
+            if (Game == null) return false;
+            bool away = frontOnMonitor && !frontExclusive && string.Equals(frontName, Game, StringComparison.OrdinalIgnoreCase);
+            if (!away) { awaySince = DateTime.MinValue; return false; }
+            if (awaySince == DateTime.MinValue) { awaySince = now; return false; }
+            if (now - awaySince < AwayBeforeClear) return false;
+            Log.Info("fullscreen: " + Game + " has been in front without exclusive fullscreen for " + (int)AwayBeforeClear.TotalSeconds + " s");
+            Game = GamePath = null;
+            OptimizationsOff = false;
+            awaySince = DateTime.MinValue;
+            return true;
         }
 
         static bool IsFullscreen(int state) { return state == QUNS_BUSY || state == QUNS_RUNNING_D3D_FULL_SCREEN; }
