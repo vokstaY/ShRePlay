@@ -16,7 +16,7 @@ static class FullscreenTest
 
     static int Main()
     {
-        Log.Init();
+        // no Log.Init(): the watcher's lines would land in the real app.log and look like a game was there
         var w = new FullscreenWatch();
         DateTime t = new DateTime(2026, 12, 19, 1, 18, 21, DateTimeKind.Utc);
         const string game = "cs2.exe", path = @"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe";
