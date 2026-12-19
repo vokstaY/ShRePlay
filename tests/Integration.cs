@@ -31,7 +31,7 @@ static class Integration
         string fifo = Path.Combine(dir, "fifo" + startNumber);
         Process.Start("mkfifo", fifo).WaitForExit();
         long launch = Now();
-        string a = Recorder.BuildArgs(true, 0, 0, false, 640, 360, false, origin, launch, "X", startNumber, Path.Combine(dir, "seg_%08d.ts"));
+        string a = Recorder.BuildArgs(true, 0, 0, 640, 360, false, origin, launch, "X", startNumber, Path.Combine(dir, "seg_%08d.ts"));
         string vfifo = fifo + "v";
         Process.Start("mkfifo", vfifo).WaitForExit();
         a = a.Replace("-f lavfi -i \"ddagrab=output_idx=0:framerate=60:draw_mouse=1\"", "-f rawvideo -pix_fmt gray -video_size 64x36 -framerate 60 -i \"" + vfifo + "\"");

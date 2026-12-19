@@ -42,7 +42,8 @@ namespace ShRePlay
         MonitorInfo mon;
         bool scaling;
         bool useDda;                    // fallback capture method
-        int outHeight;
+        int outWidth, outHeight;        // size of the recorded picture, fixed from Start() to the next Start()
+        System.Drawing.Size startedSize;   // size of the recorded monitor at Start()
         int lastSeenSegment = -1;
         DateTime lastSegmentChangeUtc;
         long originMicros;
@@ -117,6 +118,50 @@ namespace ShRePlay
 
         public MonitorInfo Monitor { get { lock (sync) return mon; } }
 
+        internal enum DisplayChange { Same, Follow, Restart }
+
+        /// <summary>
+        /// What a change of the display settings means for the capture. Follow: the same screen only got another
+        /// resolution or position and Windows Graphics Capture goes on (its picture keeps the size it started with,
+        /// a different source size is stretched to it), so the buffer and a recording stay. That covers a game
+        /// switching the monitor to its own resolution (CS2 "Fullscreen" 4:3) and back, and another monitor moving
+        /// this one. Restart: another screen, turned, unplugged, desktop duplication (it cannot follow a new size),
+        /// or a new desktop resolution with no fullscreen program in front (the user changed it: record the new size).
+        /// </summary>
+        internal static DisplayChange Classify(MonitorInfo was, MonitorInfo now, System.Drawing.Size startedSize, bool dda,
+                                               bool fullscreenInFront)
+        {
+            if (was == null || now == null || now.DeviceName != was.DeviceName || now.DxgiIndex != was.DxgiIndex)
+                return DisplayChange.Restart;
+            if (now.Bounds == was.Bounds) return DisplayChange.Same;
+            if (dda || now.Handle != was.Handle || now.Rotation != was.Rotation
+                || !string.Equals(now.DevicePath, was.DevicePath, StringComparison.OrdinalIgnoreCase))
+                return DisplayChange.Restart;
+            if (now.Bounds.Size == was.Bounds.Size || now.Bounds.Size == startedSize) return DisplayChange.Follow;   // moved, or back
+            return fullscreenInFront ? DisplayChange.Follow : DisplayChange.Restart;
+        }
+
+        /// <summary>
+        /// The display settings changed (called once they settle). True: capture goes on (nothing changed for it, or
+        /// it follows the new resolution of the same screen, see <see cref="Classify"/>). False: call Start().
+        /// </summary>
+        public bool FollowDisplayChange(MonitorInfo now, bool fullscreenInFront)
+        {
+            lock (sync)
+            {
+                DisplayChange change = Classify(mon, now, startedSize, useDda, fullscreenInFront);
+                if (change == DisplayChange.Restart) return false;
+                if (change == DisplayChange.Follow)
+                {
+                    Log.Info("recorded monitor is now " + now.Width + "×" + now.Height + " at " + now.Bounds.X + "," + now.Bounds.Y
+                             + (fullscreenInFront ? " (a fullscreen program in front)" : "")
+                             + ": capture goes on at " + outWidth + "×" + outHeight + ", buffer kept");
+                    mon = now;
+                }
+                return true;
+            }
+        }
+
         /// <summary>ffmpeg runs and captures through Windows Graphics Capture (not the desktop duplication fallback).</summary>
         public bool CapturesWithWgc { get { lock (sync) return ff != null && !HasExited(ff) && !useDda; } }
 
@@ -185,6 +230,8 @@ namespace ShRePlay
                     useDda = cfg.Capture == "dda";
                     scaling = !useDda && mon.Height > cfg.Resolution;
                     outHeight = scaling ? cfg.Resolution : mon.Height;
+                    outWidth = scaling ? ScaledWidth(mon.Width, mon.Height, outHeight) : mon.Width;
+                    startedSize = mon.Bounds.Size;
                 }
                 idlePaused = false;
                 string oldRoot = TempRoot;
@@ -296,7 +343,7 @@ namespace ShRePlay
             audio.Start();
 
             MemoryBuffer mem = memory;
-            string args = BuildArgs(useDda, mon.DxgiIndex, mon.Handle, scaling, ScaledWidth(mon.Width, mon.Height, outHeight), outHeight,
+            string args = BuildArgs(useDda, mon.DxgiIndex, mon.Handle, outWidth, outHeight,
                                     cfg.IsHevc, originMicros, launch, pipeName, startNumber, Path.Combine(bufferDir, "seg_%08d.ts"), mem != null);
             Log.Write(Log.FfmpegLog, "START ffmpeg " + args);
 
@@ -503,6 +550,8 @@ namespace ShRePlay
                         useDda = true;
                         scaling = false;
                         outHeight = mon.Height;
+                        outWidth = mon.Width;
+                        startedSize = mon.Bounds.Size;
                         ClearBuffer();
                         lastSavedIndex = -1;
                         generation++;
@@ -1791,7 +1840,7 @@ namespace ShRePlay
 
         /// <param name="toMemory">The buffer in memory: one MPEG-TS stream on standard output instead of piece files
         /// (<see cref="MemoryBuffer"/> cuts it the same way).</param>
-        internal static string BuildArgs(bool dda, int outputIdx, long hmonitor, bool scale, int width, int height, bool hevc,
+        internal static string BuildArgs(bool dda, int outputIdx, long hmonitor, int width, int height, bool hevc,
                                          long originMicros, long launchMicros, string pipeName, int startNumber, string segmentPattern,
                                          bool toMemory = false)
         {
@@ -1800,14 +1849,16 @@ namespace ShRePlay
             // Audio: sample-accurate stream whose sample 0 is the launch moment (see AudioPipeWriter).
             // Capture: Windows Graphics Capture (gfxcapture) — survives fullscreen mode switches, respects monitor
             // rotation and scales on the GPU when a smaller size is wanted. Desktop duplication (ddagrab) is the fallback.
+            // The picture always has the size given here: when a game switches the monitor to another resolution
+            // (CS2 "Fullscreen" 1280×1024), gfxcapture stretches it to this size, so the buffer keeps one size and
+            // capture does not restart (see FollowDisplayChange). Source and picture of the same size are copied 1:1:
+            // the scaling shader samples directly when the sizes match.
             string grab;
             if (dda)
                 grab = "ddagrab=output_idx=" + outputIdx + ":framerate=60:draw_mouse=1";
-            else if (scale)
+            else
                 grab = "gfxcapture=hmonitor=" + hmonitor + ":max_framerate=60:capture_cursor=1:width=" + width + ":height=" + height
                        + ":resize_mode=scale:scale_mode=bicubic";
-            else
-                grab = "gfxcapture=hmonitor=" + hmonitor + ":max_framerate=60:capture_cursor=1";   // 1:1 copy, no filtering
             int target, max;
             Bitrates(hevc, height, out target, out max);
             string video = (hevc ? "-c:v hevc_nvenc -profile:v main" : "-c:v h264_nvenc -profile:v high")

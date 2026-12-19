@@ -187,11 +187,11 @@ namespace ShRePlay
             displayDebounce.Tick += (s, e) =>
             {
                 displayDebounce.Stop();
-                // Restart only if the recorded monitor really changed (resolution, position, unplugged).
-                // A game briefly switching modes is handled by the recorder itself and keeps the buffer.
+                // Restart only if the recorded monitor really changed (another screen, turned, unplugged, a new desktop
+                // resolution). A fullscreen game switching the monitor to its own resolution and back keeps the capture
+                // and the buffer: the picture keeps its size (Recorder.FollowDisplayChange).
                 MonitorInfo now = Monitors.Pick(Monitors.Enumerate(), settings.MonitorDevice);
-                MonitorInfo was = Recorder.Monitor;
-                if (now == null || was == null || now.DeviceName != was.DeviceName || now.Bounds != was.Bounds || now.DxgiIndex != was.DxgiIndex)
+                if (!Recorder.FollowDisplayChange(now, FullscreenWatch.FullscreenInFront(now)))
                 {
                     Log.Info("recorded monitor changed, restarting capture");
                     Recorder.Start(settings);

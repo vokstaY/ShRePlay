@@ -161,6 +161,25 @@ namespace ShRePlay
             }
         }
 
+        /// <summary>
+        /// A fullscreen program (exclusive, "fullscreen optimizations" or a fullscreen window) is in front on this
+        /// monitor. When the monitor's resolution changes at such a moment, the game did it (CS2 "Fullscreen" 4:3),
+        /// not the user in the display settings.
+        /// </summary>
+        public static bool FullscreenInFront(MonitorInfo monitor)
+        {
+            if (monitor == null || monitor.Handle == 0) return false;
+            int state;
+            try
+            {
+                if (SHQueryUserNotificationState(out state) != 0) return false;
+            }
+            catch (Exception) { return false; }
+            if (state != QUNS_RUNNING_D3D_FULL_SCREEN && state != QUNS_BUSY) return false;
+            IntPtr front = Native.GetForegroundWindow();
+            return front != IntPtr.Zero && MonitorFromWindow(front, MONITOR_DEFAULTTONULL).ToInt64() == monitor.Handle;
+        }
+
         /// <summary>"Disable fullscreen optimizations" in the file's Properties → Compatibility (for this user or all).</summary>
         internal static bool FullscreenOptimizationsOff(string exePath)
         {

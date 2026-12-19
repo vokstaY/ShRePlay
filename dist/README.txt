@@ -27,6 +27,8 @@ ENGLISH
 - Mouse pointer gone in a game in exclusive fullscreen (e.g. CS2 in "Fullscreen")? That is a Windows bug: while the
   screen is captured (ShRePlay, OBS, Discord), Windows does not draw the pointer over such a game. Choose borderless
   ("fullscreen windowed") in the game, or untick "Disable fullscreen optimizations" in the game's .exe Properties.
+- A fullscreen game that switches the monitor to another resolution (e.g. 4:3 1280x1024 in CS2) is recorded at the
+  usual size, stretched to fill the frame. The buffer and a recording go on through the switch.
 - Problems? Click the bug button in the ShRePlay window (or tray menu -> Report a problem). ShRePlay shows the whole
   report (user name, computer name and microphone names removed) and opens an e-mail to shreplay.support@gmail.com:
   you check it and send it yourself. The app itself never goes online.
@@ -57,6 +59,8 @@ ENGLISH
 - Пропал курсор мыши в игре в эксклюзивном полноэкранном режиме (например, CS2 в режиме «Полноэкранный»)? Это баг
   Windows: пока идёт захват экрана (ShRePlay, OBS, Discord), она не рисует курсор поверх такой игры. Выбери в игре
   режим в окне без рамки («Полноэкранный в окне») или сними «Отключить оптимизацию во весь экран» в свойствах .exe игры.
+- Игра в полноэкранном режиме, которая меняет разрешение монитора (например, 4:3 1280x1024 в CS2), записывается
+  в обычном размере, растянутой на весь кадр. Буфер и запись при этом не прерываются.
 - Проблемы? Кнопка с жуком в окне ShRePlay (или меню в трее -> «Сообщить об ошибке»). ShRePlay покажет весь отчёт
   (имя пользователя, имя компьютера и названия микрофонов убраны) и откроет письмо на shreplay.support@gmail.com:
   проверяешь и отправляешь сам. Само приложение в интернет не выходит.
@@ -87,6 +91,8 @@ ESPAÑOL
 - ¿Desaparece el puntero del ratón en un juego en pantalla completa exclusiva (p. ej. CS2 en "Pantalla completa")? Es un
   fallo de Windows: mientras se captura la pantalla (ShRePlay, OBS, Discord), no dibuja el puntero sobre ese juego. Elige
   en el juego ventana sin bordes o vuelve a activar las optimizaciones de pantalla completa en las Propiedades del .exe.
+- Un juego en pantalla completa que cambia la resolución del monitor (p. ej. 4:3 1280x1024 en CS2) se graba al tamaño
+  habitual, estirado para llenar el fotograma. El búfer y la grabación siguen durante el cambio.
 - ¿Problemas? Pulsa el botón del insecto en la ventana de ShRePlay (o menú de la bandeja -> Informar de un problema). ShRePlay
   muestra todo el informe (sin tu nombre de usuario, el nombre del equipo ni los micrófonos) y abre un correo a
   shreplay.support@gmail.com: lo revisas y lo envías tú. La app nunca se conecta a internet.
