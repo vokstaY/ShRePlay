@@ -1,6 +1,6 @@
-# Microsoft Store screenshots for ShRePlay (1920x1080 PNG): a headline over a big ShRePlay window, in every language.
-# The window pictures come from tests/StoreShot.cs, run on Windows:  build.cmd -Test StoreShot <folder> scales
-# They go on the slides 1:1 (main page taken at 200 %, settings page at 125 %): never enlarged, that makes ragged text.
+# Microsoft Store screenshots for ShRePlay (3840x2160 PNG, the most the Store takes): a headline over a big ShRePlay window, in every language.
+# The window pictures: <lang>-main.png and <lang>-recording.png of the page at 400 %, <lang>-settings.png at 250 %.
+# They go on the slides 1:1 and are never enlarged: a 100 % window blown up has ragged text.
 #   python3 promo/store_slides.py <StoreShot folder> <out folder> [ru en ...]
 # Writes <out>/<lang>/1-main.png, 2-recording.png, 3-settings.png and <out>/preview.png (all of them, Store size).
 # Needs Pillow with raqm (Hindi shaping), Inter (fonts-inter) and Noto Sans Devanagari (fonts-noto-core).
@@ -11,7 +11,8 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-W, H = 1920, 1080
+S = 2                      # everything below is laid out for 1920x1080 and drawn S times as large
+W, H = 1920 * S, 1080 * S
 GREEN = (118, 185, 0)
 KEY_GREEN = (150, 215, 40)
 WHITE = (245, 246, 248)
@@ -21,8 +22,8 @@ FOOT = (130, 134, 146)
 INTER = '/usr/share/fonts/opentype/inter/Inter-%s.otf'
 DEVA = '/usr/share/fonts/truetype/noto/NotoSansDevanagari-%s.ttf'
 PAGE_WIDTH = 652           # the ShRePlay window at 100 %, tells the scale of a picture
-MAIN_MAX = (1420, 830)     # room for the main page window under the headline
-SETTINGS_MAX = (1000, 1040)
+MAIN_MAX = (1420 * S, 830 * S)     # room for the main page window under the headline
+SETTINGS_MAX = (1000 * S, 1040 * S)
 FOOT_TEXT = 'Windows 11 · NVIDIA GeForce GTX 16 / RTX 20'
 
 # [Alt+F10] = a hotkey, drawn green. Units as the app writes them (L.Duration).
@@ -173,7 +174,7 @@ def wrap(d, text, weight, size, maxw):
 
 def fit(d, segs, weight, size, maxw, smallest):
     while size > smallest and width(d, segs, weight, size) > maxw:
-        size -= 1
+        size -= S
     return size
 
 # ---------------------------------------------------------------- pictures
@@ -181,49 +182,48 @@ def fit(d, segs, weight, size, maxw, smallest):
 
 def background(glows):
     """Dark field with soft glows, drawn at quarter size, and a faint dot grid."""
-    w, h = W // 4, H // 4
+    w, h = W // (4 * S), H // (4 * S)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     t = xx / w * 0.6 + yy / h * 0.4
     img = np.stack([20 - 8 * t, 21 - 8 * t, 27 - 10 * t], axis=2)
     for cx, cy, r, color, a in glows:
-        d2 = ((xx - cx / 4) ** 2 + (yy - cy / 4) ** 2) / (r / 4) ** 2
+        d2 = ((xx - cx / S / 4) ** 2 + (yy - cy / S / 4) ** 2) / (r / 4) ** 2
         img = img + np.exp(-d2)[..., None] * np.array(color, np.float32) * a
     bg = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB').resize((W, H), Image.BICUBIC).convert('RGBA')
     dots = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     dd = ImageDraw.Draw(dots)
-    for gy in range(18, H, 36):
-        for gx in range(18, W, 36):
-            dd.ellipse((gx - 1.3, gy - 1.3, gx + 1.3, gy + 1.3), fill=(255, 255, 255, 9))
+    for gy in range(18 * S, H, 36 * S):
+        for gx in range(18 * S, W, 36 * S):
+            dd.ellipse((gx - 1.3 * S, gy - 1.3 * S, gx + 1.3 * S, gy + 1.3 * S), fill=(255, 255, 255, 9))
     return Image.alpha_composite(bg, dots)
 
 
-def rounded_mask(w, h, r, ss=4):
+def rounded_mask(w, h, r, ss=2):
     m = Image.new('L', (w * ss, h * ss), 0)
     ImageDraw.Draw(m).rounded_rectangle((0, 0, w * ss - 1, h * ss - 1), r * ss, fill=255)
     return m.resize((w, h), Image.LANCZOS)
 
 
 def window(src, room):
-    """The captured window without its 1 px see-through border, pixel for pixel (made smaller only if it does not fit),
-    with Windows 11 corners and edge."""
+    """The window picture pixel for pixel (made smaller only if it does not fit), with Windows 11 corners and edge."""
     scale = src.width / PAGE_WIDTH
-    src = src.convert('RGB').crop((1, 1, src.width - 1, src.height - 1))
+    src = src.convert('RGB')
     k = min(1, room[0] / src.width, room[1] / src.height)
     w, h = round(src.width * k), round(src.height * k)
     win = (src if k == 1 else src.resize((w, h), Image.LANCZOS)).convert('RGBA')
     r = 8 * scale * k
     win.putalpha(rounded_mask(w, h, r))
-    ss = 4
+    ss = 2
     edge = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
     ImageDraw.Draw(edge).rounded_rectangle((0, 0, w * ss - 1, h * ss - 1), r * ss, outline=(255, 255, 255, 40),
-                                           width=max(1, round(scale * k)) * ss)
+                                           width=S * ss)
     return Image.alpha_composite(win, edge.resize((w, h), Image.LANCZOS))
 
 
 def shadow(img, box, r, offset=24, blur=44, alpha=0.7):
-    w, h = W // 4, H // 4
-    m = Image.new('L', (w, h), 0)
-    x0, y0, x1, y1 = [v / 4 for v in box]
+    q = 4 * S       # drawn small, it is soft anyway
+    m = Image.new('L', (W // q, H // q), 0)
+    x0, y0, x1, y1 = [v / q for v in box]
     ImageDraw.Draw(m).rounded_rectangle((x0, y0 + offset / 4, x1, y1 + offset / 4), r / 4, fill=int(255 * alpha))
     m = m.filter(ImageFilter.GaussianBlur(blur / 4)).resize((W, H), Image.BICUBIC)
     sh = Image.new('RGBA', (W, H), (0, 0, 0, 255))
@@ -239,52 +239,53 @@ def place(img, win, x, y):
 
 def slide_top(win, head, sub):
     """Headline and a sub-line over the main page window."""
-    img = background([(W / 2, H / 2 + 120, 720, GREEN, 0.16), (260, 60, 760, (70, 110, 200), 0.08)])
+    img = background([(W / 2, H / 2 + 120 * S, 720, GREEN, 0.16), (260 * S, 60 * S, 760, (70, 110, 200), 0.08)])
     d = ImageDraw.Draw(img)
     hs = [(head, WHITE)]
-    size = fit(d, hs, 'SemiBold', 58, W - 140, 40)
-    draw(d, (W - width(d, hs, 'SemiBold', size)) / 2, 58 + 56, hs, 'SemiBold', size)
+    size = fit(d, hs, 'SemiBold', 58 * S, W - 140 * S, 40 * S)
+    draw(d, (W - width(d, hs, 'SemiBold', size)) / 2, 114 * S, hs, 'SemiBold', size)
     ss = parts(sub, GREY)
-    size = fit(d, ss, 'Regular', 30, W - 120, 22)
-    draw(d, (W - width(d, ss, 'Regular', size)) / 2, 142 + 30, ss, 'Regular', size)
-    return place(img, win, (W - win.width) // 2, H - 44 - win.height)
+    size = fit(d, ss, 'Regular', 30 * S, W - 120 * S, 22 * S)
+    draw(d, (W - width(d, ss, 'Regular', size)) / 2, 172 * S, ss, 'Regular', size)
+    top = 200 * S                                                   # the window in the middle of what is left
+    return place(img, win, (W - win.width) // 2, top + (H - 24 * S - top - win.height) // 2)
 
 
 def slide_side(win, head, rows, foot):
     """Headline and a short list on the left, the tall settings window on the right."""
-    wx, wy = W - 130 - win.width, (H - win.height) // 2
-    img = background([(wx + win.width / 2, H / 2, 680, GREEN, 0.16), (300, 160, 760, (70, 110, 200), 0.08)])
+    wx, wy = W - 130 * S - win.width, (H - win.height) // 2
+    img = background([(wx + win.width / 2, H / 2, 680, GREEN, 0.16), (300 * S, 160 * S, 760, (70, 110, 200), 0.08)])
     d = ImageDraw.Draw(img)
-    x, maxw = 120, wx - 120 - 40
-    hsize = fit(d, [(head, WHITE)], 'SemiBold', 58, maxw, 48)     # one line if it can, else wrapped at full size
-    if width(d, [(head, WHITE)], 'SemiBold', hsize) > maxw:
-        hsize = 58
-    head_lines = wrap(d, head, 'SemiBold', hsize, maxw)
-    row_lines = [wrap(d, r, 'Regular', 32, maxw - 34) for r in rows]
-    foot_lines = wrap(d, foot, 'Medium', 23, maxw)
-    block = len(head_lines) * 72 + 48 + sum(len(r) * 42 + 20 for r in row_lines) + 40 + len(foot_lines) * 32
+    x, maxw = 120 * S, wx - 160 * S
+    head_size = fit(d, [(head, WHITE)], 'SemiBold', 58 * S, maxw, 48 * S)    # one line if it can, else wrapped at full size
+    if width(d, [(head, WHITE)], 'SemiBold', head_size) > maxw:
+        head_size = 58 * S
+    head_lines = wrap(d, head, 'SemiBold', head_size, maxw)
+    row_lines = [wrap(d, r, 'Regular', 32 * S, maxw - 34 * S) for r in rows]
+    foot_lines = wrap(d, foot, 'Medium', 23 * S, maxw)
+    block = (len(head_lines) * 72 + 48 + sum(len(r) * 42 + 20 for r in row_lines) + 40 + len(foot_lines) * 32) * S
     y = (H - block) / 2
     for line in head_lines:
-        draw(d, x, y + 58, [(line, WHITE)], 'SemiBold', hsize)
-        y += 72
-    y += 48
+        draw(d, x, y + 58 * S, [(line, WHITE)], 'SemiBold', head_size)
+        y += 72 * S
+    y += 48 * S
     for lines in row_lines:
-        d.ellipse((x, y + 16, x + 12, y + 28), fill=GREEN)
+        d.ellipse((x, y + 16 * S, x + 12 * S, y + 28 * S), fill=GREEN)
         for line in lines:
-            draw(d, x + 34, y + 33, [(line, ROW)], 'Regular', 32)
-            y += 42
-        y += 20
-    y += 40
+            draw(d, x + 34 * S, y + 33 * S, [(line, ROW)], 'Regular', 32 * S)
+            y += 42 * S
+        y += 20 * S
+    y += 40 * S
     for line in foot_lines:
-        draw(d, x, y + 23, [(line, FOOT)], 'Medium', 23)
-        y += 32
+        draw(d, x, y + 23 * S, [(line, FOOT)], 'Medium', 23 * S)
+        y += 32 * S
     return place(img, win, wx, wy)
 
 
 def make(src, out, lang):
     T = TEXT[lang]
     shots = {n: Image.open(os.path.join(src, '%s-%s.png' % (lang, n))) for n in ('main', 'recording', 'settings')}
-    for name, need in (('main', 200), ('recording', 200), ('settings', 125)):
+    for name, need in (('main', 200 * S), ('recording', 200 * S), ('settings', 125 * S)):
         have = round(shots[name].width / PAGE_WIDTH * 100)
         if abs(have - need) > 4:
             print('  note: %s-%s.png was taken at about %d %%, %d %% is meant' % (lang, name, have, need))
@@ -293,10 +294,10 @@ def make(src, out, lang):
     for i, name in enumerate(('main', 'recording')):
         img = slide_top(window(shots[name], MAIN_MAX), *T[name])
         files.append(os.path.join(out, lang, '%d-%s.png' % (i + 1, name)))
-        img.convert('RGB').save(files[-1])
+        img.convert('RGB').save(files[-1], optimize=True)
     img = slide_side(window(shots['settings'], SETTINGS_MAX), *T['settings'])
     files.append(os.path.join(out, lang, '3-settings.png'))
-    img.convert('RGB').save(files[-1])
+    img.convert('RGB').save(files[-1], optimize=True)
     return files
 
 
