@@ -21,7 +21,7 @@
 - Плашка про видеокарту при запуске («Не показывать снова» / «Принять»).
 
 ## Текущее состояние
-- Версия 1.6.5. Отправлена в Microsoft Store на сертификацию 15.12.2026, ждём результат.
+- Версия 1.6.5 отклонена Microsoft Store 23.12.2026 (правило 10.6.3, разрешение `unvirtualizedResources`), никому не выдавалась. Следующей отправляется сразу 1.6.6, решение автора 30.12.2026. См. «Отказ Store и выбор видеокарты».
 - 1.6.6 (в main, ещё не выпущена): кнопка «Сообщить об ошибке» и сборка на Windows; 7 новых языков — ветка `claude/more-languages`. См. разделы ниже.
 - Работает на ПК и на ноутбуке (в том числе версия-пакет MSIX).
 
@@ -58,15 +58,15 @@
 - Здоровье: новый кусок не реже 6,5 с; при сбое перезапуск → полный Start() → ошибка; ffmpeg убили — восстанавливается сам.
 - Записи без видео (только звук) удаляются с одним сообщением; после 3 неудачных сохранений запись уходит в `%LOCALAPPDATA%\ShRePlay\failed`.
 - `AudioMixer.cs` / `AudioPipeWriter.cs` — WASAPI loopback + микрофон, смешивание по часам (задержка 80 мс, поправка по возрасту пакетов через QPC), в ffmpeg через именованный канал.
-- `Monitors.cs` — мониторы (выбор по DevicePath), видеокарты и версия драйвера, `GpuPreference` (ноутбуки с двумя GPU).
+- `Monitors.cs` — мониторы (выбор по DevicePath), видеокарты и версия драйвера, `GpuInfo.IsHybrid` (ноутбуки с двумя GPU).
 - `CaptureAccess.cs` — для версии из Store: запрос «захват без жёлтой рамки» (GraphicsCaptureAccess.RequestAccessAsync(Borderless) через чистый WinRT ABI).
 - `SettingsForm.cs` — окно настроек: масштабируется под DPI (`ScalingTable`), прокручивается, если не влезает; жёлтая подсказка с кнопкой для проблем Windows (заблокированная папка, рамка).
 - `MemoryBuffer.cs` — буфер в ОЗУ (нарезка потока MPEG-TS из stdout ffmpeg на 2-секундные куски); `IdleWatch.cs` — пауза при простое (ввод, XInput, громкость).
 - `Lang.cs` — список языков, ключи и строки ru/en/es; `Lang.<код>.cs` — остальные языки. `Toast.cs` — плашки. `TrayApp.cs` — трей, клавиши, запуск.
 
 ## Подводные камни, которые уже решены
-- **Две видеокарты (ноутбук):** картинка на Intel, а NVENC только на NVIDIA → «OpenEncodeSessionEx failed: no encode device». Решение: приложение пишет `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` = `GpuPreference=2;` для ShRePlayCapture.exe (и для ID пакета в версии из Store), старые записи от прошлых версий пакета удаляет.
-- **Версия из Store (MSIX):** запись в HKCU виртуализируется → в манифесте `desktop6:RegistryWriteVirtualization=disabled` + `rescap:unvirtualizedResources`. AppData-файлы, созданные пакетом, лежат в `%LOCALAPPDATA%\Packages\vokstaY.ShRePlay_2cg3ad0686gc2\LocalCache\...`; уже существующий `%APPDATA%\ShRePlay\settings.ini` пакет видит и использует общий с обычной версией.
+- **Две видеокарты (ноутбук):** картинка на Intel, а NVENC только на NVIDIA → «OpenEncodeSessionEx failed: no encode device». Решение с 1.6.6: ffmpeg получает устройство на карте NVIDIA прямо в команде (`-init_hw_device d3d11va=nv,vendor_id=0x10de`), в реестр ничего не пишется. До 1.6.5 приложение писало `GpuPreference=2;` в `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`.
+- **Версия из Store (MSIX):** запись в HKCU виртуализируется: в настоящий реестр пакет ничего не пишет, и это нормально (`unvirtualizedResources` не возвращать: Store его отклонил). AppData-файлы, созданные пакетом, лежат в `%LOCALAPPDATA%\Packages\vokstaY.ShRePlay_2cg3ad0686gc2\LocalCache\...`; уже существующий `%APPDATA%\ShRePlay\settings.ini` пакет видит и использует общий с обычной версией.
 - **Жёлтая рамка в версии из Store:** упакованному приложению нужно согласие пользователя на захват без рамки; обычному — нет. Решено через `CaptureAccess`.
 - **«Контролируемый доступ к папкам» (Защитник):** ffmpeg собирает MP4 в `%LOCALAPPDATA%\ShRePlay\saving`, в «Видео» переносит только ShRePlay.exe. Если Windows не пускает — видео сохраняется в `%USERPROFILE%\ShRePlay`, плашка + кнопка «Разрешить…» (`windowsdefender://allowappthroughfolder/`).
 - **Smart App Control** блокирует неподписанный exe; версия из Store подписана Microsoft.
@@ -79,7 +79,7 @@
 - Identity: Name `vokstaY.ShRePlay`, Publisher `CN=9A594A94-0AB7-48A5-93BC-B054E5B691DE`, PFN `vokstaY.ShRePlay_2cg3ad0686gc2`, Store ID `9MX3RL2NH4ZT`.
 - Сборка пакета: `store/build-msix.cmd` (Windows SDK makeappx), тест: `store/test-install.cmd` (режим разработчика). Подробно — `store/HOW-TO-PUBLISH-RU.txt`.
 - Каждое обновление: новый номер в `store/identity.txt` (1.6.6.0 занят кнопкой отчёта, следующий 1.6.7.0; последняя цифра всегда 0), `src/Program.cs` и `dist/README.txt`.
-- Ограниченные возможности с объяснениями в `store/STORE-LISTING.txt`: runFullTrust, unvirtualizedResources. Возможности: graphicsCaptureProgrammatic, graphicsCaptureWithoutBorder, microphone.
+- Ограниченные возможности с объяснением в `store/STORE-LISTING.txt`: только runFullTrust. Возможности: graphicsCaptureProgrammatic, graphicsCaptureWithoutBorder, microphone.
 - Политика конфиденциальности: https://gist.github.com/vokstaY/767cc23cd8d999c9d22a6d4073555a45 (текст в `store/PRIVACY-POLICY.txt`). Приложение не выходит в интернет — так и должно остаться. С 1.6.6 в тексте раздел «Problem reports» — gist обновляет автор сам, до выпуска 1.6.6.
 - Почта поддержки и отчётов: shreplay.support@gmail.com (`BugReport.Email`).
 - Картинки для страницы: `promo/make.py` (скриншоты 1920×1080 на 3 языках), `promo/logos.py` (poster/box art).
@@ -211,6 +211,14 @@
 - `Recorder.Classify` (+ `FollowDisplayChange`, вызывается из debounce): тот же монитор (DeviceName, DxgiIndex, HMONITOR, DevicePath, поворот) и захват WGC → только запоминаем новые Bounds (плашки, папка игры), без перезапуска, если: размер прежний (монитор только сдвинулся), вернулся к размеру на момент Start(), или впереди на этом мониторе полноэкранная программа (`FullscreenWatch.FullscreenInFront`: QUNS 2 или 3 + окно переднего плана на мониторе). Иначе Start() как раньше: другой монитор, поворот, отключение, ddagrab (не умеет новый размер), новое разрешение рабочего стола без полноэкранной программы впереди (пользователь сменил разрешение — пишем в новом размере).
 - Почему растягивать, а не «вписать с полосами»: в gfxcapture `resize_mode=scale_aspect` ставит картинку в левый верхний угол (viewport без TopLeftX/Y), полоса только справа — выглядит как поломка. Растянутое 4:3 — это то, что видят игроки «4:3 растянутый» (масштабирование GPU на весь экран), их большинство. Игроки с чёрными полосами получат растянутую запись — известный компромисс, в README написано.
 - Тесты: `tests/Tests.cs` (Command line + Monitors: решения Classify по логу 15.12). Проверено автором 19.12.2026 (сборка 11dfa2e, CS2 «Полноэкранный» 1920×1440 на мониторе 2560×1440): «Всё работает, запись не прерывается». Запись Alt+F9 через смену режима отдельно не проверялась.
+
+## Отказ Store и выбор видеокарты (1.6.6)
+- Отчёт о сертификации 1.6.5 от 23.12.2026: единственное замечание 10.6.3, `unvirtualizedResources` отклонено; предложили убрать или подробно обосновать. Убрали: разрешение нужно было только для записи `UserGpuPreferences`, а манифест при этом отключал виртуализацию реестра целиком.
+- Замена: если есть NVIDIA и ещё одна видеокарта (`GpuInfo.IsHybrid` → `Recorder.PickNvidia`), `BuildArgs` даёт `-init_hw_device d3d11va=nv,vendor_id=0x10de -filter_hw_device nv` и захват через `-filter_complex`. Это та же ситуация, что раньше с `GpuPreference=2`: устройство Direct3D на NVIDIA, картинку с экрана Intel копирует Windows. Работает и тогда, когда Windows настройку игнорирует.
+- Почему `-filter_complex`: у `-f lavfi -i` (libavdevice/lavfi.c) нельзя задать устройство, gfxcapture там всегда создаёт своё на карте по умолчанию. Метки времени вместо `-use_wallclock_as_timestamps`/`-itsoffset` ставит `setpts=(RTCTIME-origin)/1000000/TB`: те же настенные часы (`av_gettime`).
+- С одной видеокартой команда прежняя, до символа. ddagrab (запасной захват) на карте монитора, как раньше; на ноутбуке, где экран на Intel, он с NVENC не работал и не работает.
+- Старые записи `UserGpuPreferences` от прошлых версий не трогаем, они безвредны. Но при проверке они маскируют ошибку: проверять из новой папки (записи привязаны к пути exe), а для пакета сначала убрать ShRePlay в Параметры → Система → Дисплей → Графика.
+- Проверка в облаке: на ffmpeg master под Linux старая и новая схема дают одинаковые куски (ровно 120 кадров / 2 с), `q` завершает чисто.
 
 ## Идеи на следующие версии
 - Идея автора 19.12.2026 (отложена до конца истории с курсором): растягивать видео, записанное в 4:3 (CS2 в «Полноэкранном» 4:3 меняет разрешение монитора), до 16:9. Частично сделано фиксом буфера выше: если игра переключила монитор в 4:3 после старта захвата, картинка уже растягивается до размера записи. Не сделано: захват, начатый, когда игра уже в 4:3 (запуск ShRePlay или смена настроек посреди игры), пишет 4:3; выбора «растягивать / полосы» нет.
