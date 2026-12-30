@@ -1,7 +1,7 @@
 # Microsoft Store screenshots for ShRePlay (3840x2160 PNG, the most the Store takes): a headline over a big ShRePlay window, in every language.
-# The window pictures: <lang>-main.png and <lang>-recording.png of the page at 400 %, <lang>-settings.png at 250 %.
+# The window pictures come from promo/shots/shots.ps1 (Windows): <lang>-main.png and <lang>-recording.png of the page at 400 %, <lang>-settings.png at 250 %.
 # They go on the slides 1:1 and are never enlarged: a 100 % window blown up has ragged text.
-#   python3 promo/store_slides.py <StoreShot folder> <out folder> [ru en ...]
+#   python3 promo/store_slides.py <pictures folder> <out folder> [ru en ...]
 # Writes <out>/<lang>/1-main.png, 2-recording.png, 3-settings.png and <out>/preview.png (all of them, Store size).
 # Needs Pillow with raqm (Hindi shaping), Inter (fonts-inter) and Noto Sans Devanagari (fonts-noto-core).
 import os
