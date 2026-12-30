@@ -12,7 +12,7 @@ ShRePlay keeps the last minutes of your screen in the background and saves them 
 
 • Instant replay: Alt+F10 saves the last 30 seconds to 10 minutes. The next clip starts exactly where the previous one ended, so you never get duplicate footage.
 • Regular recording: Alt+F9 starts and stops it, Alt+P pauses it. System sound and your microphone in one track. If your PC crashes, the recording is recovered on the next start.
-• Clips are sorted into folders by game automatically (Videos\ShRePlay\<Game>).
+• Clips are sorted into folders by game automatically (Videos\ShRePlay\[Game]).
 • Records the monitor you choose, also rotated ones; switching between fullscreen and desktop does not break the recording.
 • 1080p / 1440p / 2160p at 60 FPS, H.264 or HEVC, system sound included.
 • Encoding runs on the NVIDIA GPU (NVENC), so games keep their frame rate.
@@ -24,14 +24,14 @@ Requirements: Windows 11 and an NVIDIA GeForce GTX 16 / RTX 20 series or newer g
 Uses FFmpeg (LGPL).
 
 === Short description (RU) ===
-Сохраняй последние минуты игры одной клавишей или записывай сколько хочешь. Быстрая запись через NVENC для видеокарт NVIDIA.
+Сохраняй последние минуты игры одной клавишей или записывай сколько угодно. Быстрая запись через NVENC для видеокарт NVIDIA.
 
 === Description (RU) ===
 ShRePlay в фоне держит последние минуты экрана и сохраняет их в видео по нажатию клавиши — как «Мгновенный повтор», только без его капризов.
 
 • Мгновенный повтор: Alt+F10 сохраняет последние 30 секунд — 10 минут. Следующий клип начинается ровно там, где закончился предыдущий, — без повторов.
 • Обычная запись: Alt+F9 — старт и стоп, Alt+P — пауза. Звук системы и микрофон в одной дорожке. Если компьютер упадёт, запись восстановится при следующем запуске.
-• Клипы сами раскладываются по папкам игр (Видео\ShRePlay\<Игра>).
+• Клипы сами раскладываются по папкам игр (Видео\ShRePlay\[Игра]).
 • Пишет выбранный монитор, в том числе повёрнутый; переключение между полноэкранной игрой и рабочим столом запись не ломает.
 • 1080p / 1440p / 2160p, 60 FPS, H.264 или HEVC, со звуком системы.
 • Кодирование идёт на видеокарте NVIDIA (NVENC), FPS в играх не проседает.
@@ -43,14 +43,14 @@ ShRePlay в фоне держит последние минуты экрана �
 Использует FFmpeg (LGPL).
 
 === Short description (ES) ===
-Guarda los últimos minutos de tu partida con una tecla o graba todo el tiempo que quieras. Grabación rápida con NVENC para tarjetas NVIDIA.
+Guarda los últimos minutos de tu partida con una tecla o graba todo lo que quieras. Grabación rápida con NVENC para tarjetas NVIDIA.
 
 === Description (ES) ===
 ShRePlay guarda en segundo plano los últimos minutos de tu pantalla y los convierte en vídeo al pulsar una tecla, como la repetición instantánea, pero sin sus fallos.
 
 • Repetición instantánea: Alt+F10 guarda desde los últimos 30 segundos hasta 10 minutos. El siguiente clip empieza justo donde terminó el anterior: nunca hay partes repetidas.
 • Grabación normal: Alt+F9 la inicia y la detiene, Alt+P la pausa. Sonido del sistema y micrófono en una pista. Si el PC se bloquea, la grabación se recupera al volver a abrir la app.
-• Los clips se ordenan solos en carpetas por juego (Vídeos\ShRePlay\<Juego>).
+• Los clips se ordenan solos en carpetas por juego (Vídeos\ShRePlay\[Juego]).
 • Graba el monitor que elijas, también si está girado; pasar entre pantalla completa y escritorio no rompe la grabación.
 • 1080p / 1440p / 2160p a 60 FPS, H.264 o HEVC, con el sonido del sistema.
 • La codificación se hace en la GPU NVIDIA (NVENC), así que los juegos no pierden FPS.
@@ -65,6 +65,10 @@ Usa FFmpeg (LGPL).
 The package lists en-us, ru-ru and es-es. The other seven are added in Partner Center: Store listings > Manage
 additional languages (no new package needed). Each language needs its description and at least one screenshot.
 
+=== Angle brackets ===
+Do not use < > in these texts: the Store removes them together with the word inside, and the clip folder turned into
+"Videos\ShRePlay\" on all 10 pages (December 2026). Write [Game].
+
 === Short description (DE) ===
 Speichere die letzten Minuten deines Spiels mit einer Taste oder nimm auf, so lange du willst. Schnelle NVENC-Aufnahme für NVIDIA-Karten.
 
@@ -73,7 +77,7 @@ ShRePlay hält die letzten Minuten deines Bildschirms im Hintergrund fest und sp
 
 • Sofortwiederholung: Alt+F10 speichert die letzten 30 Sekunden bis 10 Minuten. Der nächste Clip beginnt genau dort, wo der vorige aufgehört hat, also ohne doppelte Szenen.
 • Normale Aufnahme: Alt+F9 startet und stoppt sie, Alt+P pausiert. Systemton und Mikrofon in einer Spur. Stürzt der PC ab, wird die Aufnahme beim nächsten Start wiederhergestellt.
-• Clips landen automatisch in Ordnern nach Spiel (Videos\ShRePlay\<Spiel>).
+• Clips landen automatisch in Ordnern nach Spiel (Videos\ShRePlay\[Spiel]).
 • Nimmt den Monitor auf, den du auswählst, auch gedrehte; der Wechsel zwischen Vollbild und Desktop unterbricht die Aufnahme nicht.
 • 1080p / 1440p / 2160p mit 60 FPS, H.264 oder HEVC, mit Systemton.
 • Kodiert wird auf der NVIDIA-Karte (NVENC), so behalten Spiele ihre Bildrate.
@@ -92,7 +96,7 @@ ShRePlay garde en arrière-plan les dernières minutes de votre écran et les en
 
 • Relecture instantanée : Alt+F10 sauvegarde les 30 dernières secondes à 10 dernières minutes. Le clip suivant commence exactement là où le précédent s'est arrêté, sans répétition.
 • Enregistrement classique : Alt+F9 le démarre et l'arrête, Alt+P le met en pause. Son du système et micro sur une seule piste. Si le PC plante, l'enregistrement est récupéré au prochain démarrage.
-• Les clips sont rangés automatiquement dans un dossier par jeu (Vidéos\ShRePlay\<Jeu>).
+• Les clips sont rangés automatiquement dans un dossier par jeu (Vidéos\ShRePlay\[Jeu]).
 • Enregistre l'écran de votre choix, même pivoté ; passer du plein écran au bureau n'interrompt pas l'enregistrement.
 • 1080p / 1440p / 2160p à 60 FPS, H.264 ou HEVC, avec le son du système.
 • L'encodage se fait sur la carte NVIDIA (NVENC) : les jeux gardent leur fluidité.
@@ -111,7 +115,7 @@ ShRePlay tiene in background gli ultimi minuti del tuo schermo e li salva in un 
 
 • Replay istantaneo: Alt+F10 salva dagli ultimi 30 secondi agli ultimi 10 minuti. La clip successiva inizia esattamente dove è finita la precedente, senza ripetizioni.
 • Registrazione normale: Alt+F9 la avvia e la ferma, Alt+P la mette in pausa. Audio di sistema e microfono in una sola traccia. Se il PC si blocca, la registrazione viene recuperata al prossimo avvio.
-• Le clip vengono ordinate da sole in una cartella per gioco (Video\ShRePlay\<Gioco>).
+• Le clip vengono ordinate da sole in una cartella per gioco (Video\ShRePlay\[Gioco]).
 • Registra il monitor che scegli, anche ruotato; passare dallo schermo intero al desktop non interrompe la registrazione.
 • 1080p / 1440p / 2160p a 60 FPS, H.264 o HEVC, con l'audio di sistema.
 • La codifica avviene sulla scheda NVIDIA (NVENC), così i giochi mantengono i loro FPS.
@@ -130,7 +134,7 @@ O ShRePlay guarda em segundo plano os últimos minutos da sua tela e os salva em
 
 • Replay instantâneo: Alt+F10 salva dos últimos 30 segundos aos últimos 10 minutos. O próximo clipe começa exatamente onde o anterior terminou, sem trechos repetidos.
 • Gravação normal: Alt+F9 inicia e para, Alt+P pausa. Som do sistema e microfone em uma só faixa. Se o PC travar, a gravação é recuperada na próxima vez que o app abrir.
-• Os clipes vão sozinhos para uma pasta por jogo (Vídeos\ShRePlay\<Jogo>).
+• Os clipes vão sozinhos para uma pasta por jogo (Vídeos\ShRePlay\[Jogo]).
 • Grava o monitor que você escolher, até girado; alternar entre tela cheia e área de trabalho não interrompe a gravação.
 • 1080p / 1440p / 2160p a 60 FPS, H.264 ou HEVC, com o som do sistema.
 • A codificação é feita na placa NVIDIA (NVENC), então os jogos mantêm o FPS.
@@ -149,7 +153,7 @@ ShRePlay у фоні тримає останні хвилини екрана й 
 
 • Миттєвий повтор: Alt+F10 зберігає останні 30 секунд — 10 хвилин. Наступний кліп починається рівно там, де закінчився попередній, без повторів.
 • Звичайний запис: Alt+F9 — старт і стоп, Alt+P — пауза. Звук системи й мікрофон в одній доріжці. Якщо комп’ютер вимкнеться через збій, запис відновиться під час наступного запуску.
-• Кліпи самі розкладаються по папках ігор (Відео\ShRePlay\<Гра>).
+• Кліпи самі розкладаються по папках ігор (Відео\ShRePlay\[Гра]).
 • Пише обраний монітор, зокрема повернутий; перехід між повноекранною грою та робочим столом запис не ламає.
 • 1080p / 1440p / 2160p, 60 FPS, H.264 або HEVC, зі звуком системи.
 • Кодування йде на відеокарті NVIDIA (NVENC), тож FPS в іграх не просідає.
@@ -168,7 +172,7 @@ ShRePlay holder de siste minuttene av skjermen din i bakgrunnen og lagrer dem so
 
 • Direkte reprise: Alt+F10 lagrer de siste 30 sekundene til 10 minuttene. Neste klipp begynner nøyaktig der det forrige sluttet, så du får aldri dobbelt opp.
 • Vanlig opptak: Alt+F9 starter og stopper, Alt+P setter på pause. Systemlyd og mikrofon i ett spor. Krasjer PC-en, blir opptaket gjenopprettet ved neste oppstart.
-• Klippene sorteres automatisk i én mappe per spill (Videoer\ShRePlay\<Spill>).
+• Klippene sorteres automatisk i én mappe per spill (Videoer\ShRePlay\[Spill]).
 • Tar opp skjermen du velger, også roterte; å bytte mellom fullskjerm og skrivebord ødelegger ikke opptaket.
 • 1080p / 1440p / 2160p i 60 FPS, H.264 eller HEVC, med systemlyd.
 • Kodingen skjer på NVIDIA-kortet (NVENC), så spillene beholder bildefrekvensen.
@@ -187,7 +191,7 @@ ShRePlay बैकग्राउंड में आपकी स्क्र�
 
 • इंस्टेंट रीप्ले: Alt+F10 पिछले 30 सेकंड से 10 मिनट तक सहेजता है। अगली क्लिप ठीक वहीं से शुरू होती है जहाँ पिछली खत्म हुई थी, इसलिए कुछ दोहराया नहीं जाता।
 • सामान्य रिकॉर्डिंग: Alt+F9 शुरू और बंद करता है, Alt+P रोकता है। सिस्टम की आवाज़ और माइक्रोफ़ोन एक ही ट्रैक में। PC क्रैश हो जाए तो अगली बार ऐप खुलने पर रिकॉर्डिंग वापस मिल जाती है।
-• क्लिप अपने-आप हर गेम के अलग फ़ोल्डर में जाती हैं (Videos\ShRePlay\<गेम>)।
+• क्लिप अपने-आप हर गेम के अलग फ़ोल्डर में जाती हैं (Videos\ShRePlay\[गेम])।
 • आपका चुना हुआ मॉनिटर रिकॉर्ड होता है, घुमाया हुआ भी; फ़ुल स्क्रीन और डेस्कटॉप के बीच बदलने से रिकॉर्डिंग नहीं टूटती।
 • 60 FPS पर 1080p / 1440p / 2160p, H.264 या HEVC, सिस्टम की आवाज़ के साथ।
 • एन्कोडिंग NVIDIA कार्ड (NVENC) पर होती है, इसलिए गेम का FPS बना रहता है।
