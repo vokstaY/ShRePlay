@@ -43,6 +43,8 @@ C. ПЕРВАЯ ОТПРАВКА (тексты — в STORE-LISTING.txt)
    • Age ratings — анкета (насилия, чатов, покупок нет).
    • Packages — загрузи ShRePlay_<версия>_x64.msix из папки Store.
    • Store listings — English, Русский, Español: описания + хотя бы один скриншот.
+     Ещё 7 языков (de, fr, it, pt-br, uk, nb, hi) добавляются там же: Manage additional languages. Новый пакет
+     для этого не нужен, но каждому языку нужны описание (STORE-LISTING.txt) и хотя бы один скриншот.
      Скриншот: PNG не меньше 1366×768, то есть весь экран, а не только окно.
    • Submission options → Restricted capabilities: текст про runFullTrust из STORE-LISTING.txt;
      туда же Notes for certification. Про unvirtualizedResources спрашивать больше не должны: с 1.6.6 этого

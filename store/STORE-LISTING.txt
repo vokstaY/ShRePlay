@@ -23,6 +23,9 @@ ShRePlay keeps the last minutes of your screen in the background and saves them 
 Requirements: Windows 11 and an NVIDIA GeForce GTX 16 / RTX 20 series or newer graphics card with driver 610 or newer. AMD, Intel and GTX 10 series or older are not supported.
 Uses FFmpeg (LGPL).
 
+=== Short description (RU) ===
+Сохраняй последние минуты игры одной клавишей или записывай сколько хочешь. Быстрая запись через NVENC для видеокарт NVIDIA.
+
 === Description (RU) ===
 ShRePlay в фоне держит последние минуты экрана и сохраняет их в видео по нажатию клавиши — как «Мгновенный повтор», только без его капризов.
 
@@ -38,6 +41,9 @@ ShRePlay в фоне держит последние минуты экрана �
 
 Требования: Windows 11 и видеокарта NVIDIA GeForce GTX 16-й / RTX 20-й серии или новее с драйвером 610 или новее. AMD, Intel и GTX 10-й серии и старше не поддерживаются.
 Использует FFmpeg (LGPL).
+
+=== Short description (ES) ===
+Guarda los últimos minutos de tu partida con una tecla o graba todo el tiempo que quieras. Grabación rápida con NVENC para tarjetas NVIDIA.
 
 === Description (ES) ===
 ShRePlay guarda en segundo plano los últimos minutos de tu pantalla y los convierte en vídeo al pulsar una tecla, como la repetición instantánea, pero sin sus fallos.
