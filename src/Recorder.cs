@@ -102,6 +102,7 @@ namespace ShRePlay
         public const string CaptureExe = "ShRePlayCapture.exe";
         /// <summary>A plain ffmpeg.exe next to the app, tried if the capture exe cannot be started.</summary>
         internal string FallbackPath;
+        internal bool PickNvidia;        // two graphics cards: capture on the NVIDIA one, whatever Windows would choose (BuildArgs)
 
         public Recorder(string ffmpegPath)
         {
@@ -344,7 +345,7 @@ namespace ShRePlay
 
             MemoryBuffer mem = memory;
             string args = BuildArgs(useDda, mon.DxgiIndex, mon.Handle, outWidth, outHeight,
-                                    cfg.IsHevc, originMicros, launch, pipeName, startNumber, Path.Combine(bufferDir, "seg_%08d.ts"), mem != null);
+                                    cfg.IsHevc, originMicros, launch, pipeName, startNumber, Path.Combine(bufferDir, "seg_%08d.ts"), mem != null, PickNvidia);
             Log.Write(Log.FfmpegLog, "START ffmpeg " + args);
 
             var psi = new ProcessStartInfo(ffmpegPath, args)
@@ -453,7 +454,8 @@ namespace ShRePlay
                 if (l.Contains("required nvenc API version") || l.Contains("minimum required Nvidia driver")) return L.T("ff.driver");
                 if (l.Contains("no encode device") || l.Contains("OpenEncodeSessionEx failed")) return L.T("ff.otherGpu");
                 if (l.Contains("Cannot load nvcuda") || l.Contains("Cannot load nvEncodeAPI") || l.Contains("No capable devices found")
-                    || l.Contains("No NVENC capable devices")) return L.T("ff.noNvidia");
+                    || l.Contains("No NVENC capable devices")
+                    || l.Contains("Failed to find d3d11va adapter")) return L.T("ff.noNvidia");   // PickNvidia: the card is gone
             }
             return null;
         }
@@ -1840,9 +1842,11 @@ namespace ShRePlay
 
         /// <param name="toMemory">The buffer in memory: one MPEG-TS stream on standard output instead of piece files
         /// (<see cref="MemoryBuffer"/> cuts it the same way).</param>
+        /// <param name="pickNvidia">Two graphics cards (<see cref="GpuInfo.IsHybrid"/>): run Windows Graphics Capture on the
+        /// NVIDIA card by naming it, because NVENC only takes pictures that are on it.</param>
         internal static string BuildArgs(bool dda, int outputIdx, long hmonitor, int width, int height, bool hevc,
                                          long originMicros, long launchMicros, string pipeName, int startNumber, string segmentPattern,
-                                         bool toMemory = false)
+                                         bool toMemory = false, bool pickNvidia = false)
         {
             // Video: wall-clock timestamps relative to the buffer origin, converted to constant 60 fps, so a GOP of
             // 120 frames is exactly 2 s and every piece in the buffer is exactly 2 s long.
@@ -1859,6 +1863,21 @@ namespace ShRePlay
             else
                 grab = "gfxcapture=hmonitor=" + hmonitor + ":max_framerate=60:capture_cursor=1:width=" + width + ":height=" + height
                        + ":resize_mode=scale:scale_mode=bicubic";
+            // Two graphics cards: by default ffmpeg captures on the card Windows prefers, on laptops the built-in one, and
+            // NVENC then fails with "no encode device". So the capture gets a device on the NVIDIA card (vendor 0x10de);
+            // Windows copies the picture over. "-f lavfi" inputs cannot be given a device, filter graphs can; there
+            // setpts stamps the frames with the same wall clock as -use_wallclock_as_timestamps and -itsoffset do.
+            // Desktop duplication only works on the card the monitor hangs on: it stays with the default device.
+            bool onNvidia = pickNvidia && !dda;
+            string audioIn = "-itsoffset " + Seconds(launchMicros - originMicros) + " -f f32le -ar 48000 -ch_layout stereo -i \"\\\\.\\pipe\\" + pipeName + "\"";
+            string inputs = onNvidia
+                ? "-init_hw_device d3d11va=nv,vendor_id=0x" + GpuInfo.Nvidia.ToString("x4", CultureInfo.InvariantCulture) + " -filter_hw_device nv "
+                  + audioIn
+                  + " -filter_complex \"" + grab + ",setpts=(RTCTIME-" + originMicros.ToString(CultureInfo.InvariantCulture) + ")/1000000/TB[v]\""
+                  + " -map \"[v]\" -map 0:a:0"
+                : "-use_wallclock_as_timestamps 1 -itsoffset -" + Seconds(originMicros) + " -f lavfi -i \"" + grab + "\" "
+                  + audioIn
+                  + " -map 0:v:0 -map 1:a:0";
             int target, max;
             Bitrates(hevc, height, out target, out max);
             string video = (hevc ? "-c:v hevc_nvenc -profile:v main" : "-c:v h264_nvenc -profile:v high")
@@ -1869,9 +1888,8 @@ namespace ShRePlay
             return string.Join(" ", new[]
             {
                 "-hide_banner -stats -stats_period 2 -loglevel warning -xerror",
-                "-use_wallclock_as_timestamps 1 -itsoffset -" + Seconds(originMicros) + " -f lavfi -i \"" + grab + "\"",
-                "-itsoffset " + Seconds(launchMicros - originMicros) + " -f f32le -ar 48000 -ch_layout stereo -i \"\\\\.\\pipe\\" + pipeName + "\"",
-                "-map 0:v:0 -map 1:a:0 -copyts",
+                inputs,
+                "-copyts",
                 "-r 60",   // constant 60 fps; with -copyts ffmpeg picks "vscfr" (no filler frames before the first one)
                 video,
                 "-c:a aac -b:a 192k",

@@ -47,6 +47,21 @@ namespace ShRePlay
 
         public bool IsNvidia { get { return VendorId == Nvidia; } }
 
+        /// <summary>
+        /// There is an NVIDIA card and another (non-software) one next to it. On laptops the screen hangs on the built-in
+        /// (Intel/AMD) card, but NVENC needs the capture to run on the NVIDIA one (<see cref="Recorder.PickNvidia"/>).
+        /// </summary>
+        public static bool IsHybrid(List<GpuInfo> gpus)
+        {
+            bool nvidia = false, other = false;
+            foreach (GpuInfo g in gpus)
+            {
+                if (g.IsNvidia) nvidia = true;
+                else other = true;
+            }
+            return nvidia && other;
+        }
+
         public string NvidiaDriverText
         {
             get { return NvidiaDriver > 0 ? (NvidiaDriver / 100) + "." + (NvidiaDriver % 100).ToString("D2") : ""; }
@@ -63,96 +78,6 @@ namespace ShRePlay
         internal static int NvidiaVersion(int third, int fourth)
         {
             return (third % 10) * 10000 + fourth % 10000;
-        }
-    }
-
-    /// <summary>
-    /// Laptops with two graphics cards: the screen hangs on the built-in (Intel/AMD) GPU, but NVENC needs the capture
-    /// to run on the NVIDIA one. Windows' per-app graphics preference ("High performance") makes the capture program
-    /// create its Direct3D device on the NVIDIA card; Windows Graphics Capture copies the picture over.
-    /// </summary>
-    internal static class GpuPreference
-    {
-        const string Key = @"Software\Microsoft\DirectX\UserGpuPreferences";
-
-        /// <summary>True when there is an NVIDIA card and another (non-software) graphics card next to it.</summary>
-        public static bool IsHybrid(List<GpuInfo> gpus)
-        {
-            bool nvidia = false, other = false;
-            foreach (GpuInfo g in gpus)
-            {
-                if (g.IsNvidia) nvidia = true;
-                else other = true;
-            }
-            return nvidia && other;
-        }
-
-        /// <summary>Set "High performance" for this exe (keeps any other per-app settings Windows stores there).</summary>
-        public static void EnsureHighPerformance(string exePath)
-        {
-            try
-            {
-                using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key))
-                {
-                    if (k == null) return;
-                    string old = k.GetValue(exePath) as string ?? "";
-                    string updated = Merge(old);
-                    if (updated == old) return;
-                    k.SetValue(exePath, updated, Microsoft.Win32.RegistryValueKind.String);
-                    Log.Info("two graphics cards: capture set to the high-performance GPU (" + exePath + ": " + updated + ")");
-                }
-            }
-            catch (Exception ex) { Log.Error("graphics preference", ex); }
-        }
-
-        /// <summary>
-        /// Store version: the package folder carries the version number, so every update leaves the previous
-        /// version's entry behind. Remove entries of our own older package folders whose exe no longer exists.
-        /// </summary>
-        public static void RemoveStale(string exePath)
-        {
-            try
-            {
-                string dir = System.IO.Path.GetDirectoryName(exePath);
-                string parent = System.IO.Path.GetDirectoryName(dir);
-                string folder = System.IO.Path.GetFileName(dir);
-                int cut = folder.IndexOf('_');
-                if (parent == null || cut <= 0) return;
-                string prefix = folder.Substring(0, cut + 1);
-                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key, true))
-                {
-                    if (k == null) return;
-                    foreach (string name in k.GetValueNames())
-                    {
-                        if (string.Equals(name, exePath, StringComparison.OrdinalIgnoreCase) || !IsOld(name, parent, prefix)) continue;
-                        k.DeleteValue(name, false);
-                        Log.Info("graphics preference of an older version removed: " + name);
-                    }
-                }
-            }
-            catch (Exception ex) { Log.Error("graphics preference cleanup", ex); }
-        }
-
-        internal static bool IsOld(string name, string parent, string prefix)
-        {
-            try
-            {
-                string d = System.IO.Path.GetDirectoryName(name);
-                if (d == null || !string.Equals(System.IO.Path.GetDirectoryName(d), parent, StringComparison.OrdinalIgnoreCase)) return false;
-                if (!System.IO.Path.GetFileName(d).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-                return !System.IO.File.Exists(name);
-            }
-            catch { return false; }   // not a path (e.g. a Store app id)
-        }
-
-        /// <summary>"SwapEffectUpgradeEnable=1;" → "SwapEffectUpgradeEnable=1;GpuPreference=2;"</summary>
-        internal static string Merge(string old)
-        {
-            var parts = new List<string>();
-            foreach (string p in (old ?? "").Split(';'))
-                if (p.Trim().Length > 0 && !p.Trim().StartsWith("GpuPreference=", StringComparison.OrdinalIgnoreCase)) parts.Add(p.Trim());
-            parts.Add("GpuPreference=2");
-            return string.Join(";", parts) + ";";
         }
     }
 

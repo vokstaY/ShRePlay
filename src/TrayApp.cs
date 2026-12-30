@@ -150,25 +150,16 @@ namespace ShRePlay
             };
             RegisterHotkey();
 
+            bool twoCards = false;
             try
             {
                 List<GpuInfo> gpus = Monitors.Gpus();
                 foreach (GpuInfo g in gpus) Log.Info("graphics card: " + g.Name + (g.DriverVersion.Length > 0 ? ", driver " + g.DriverVersion : ""));
-                if (GpuPreference.IsHybrid(gpus))
-                {
-                    GpuPreference.EnsureHighPerformance(ffmpeg);
-                    if (fallback != null) GpuPreference.EnsureHighPerformance(fallback);
-                    if (Native.IsPackaged)
-                    {
-                        // Store version: Windows may look the preference up by the app's id instead of the exe path
-                        GpuPreference.EnsureHighPerformance(Native.PackageFamilyName + "!ShRePlay");
-                        GpuPreference.RemoveStale(ffmpeg);
-                        if (fallback != null) GpuPreference.RemoveStale(fallback);
-                    }
-                }
+                twoCards = GpuInfo.IsHybrid(gpus);
+                if (twoCards) Log.Info("two graphics cards: capture runs on the NVIDIA one");
             }
             catch (Exception ex) { Log.Error("graphics cards", ex); }
-            Recorder = new Recorder(ffmpeg) { FallbackPath = fallback };
+            Recorder = new Recorder(ffmpeg) { FallbackPath = fallback, PickNvidia = twoCards };
             Recorder.Notify += (kind, title, details) => ui.Post(_ => ShowToast(kind, title, details), null);
             Recorder.StateChanged += () => ui.Post(_ => OnRecorderState(), null);
             Recorder.IdleMilliseconds = () => idle.IdleMilliseconds;

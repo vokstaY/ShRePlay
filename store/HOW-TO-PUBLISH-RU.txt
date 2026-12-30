@@ -28,7 +28,7 @@ B. ТЕСТ У СЕБЯ (до отправки)
    • микрофон (если не пишется: Параметры → Конфиденциальность и защита → Микрофон);
    • кнопку автозапуска (откроет настройки автозагрузки Windows — так и должно быть);
    • кнопку «Логи». На ноутбуке в app.log должна быть строка
-     «two graphics cards: capture set to the high-performance GPU», и запись должна идти.
+     «two graphics cards: capture runs on the NVIDIA one», и запись должна идти.
 8. Удали тестовую версию: Параметры → Приложения → Установленные приложения → ShRePlay → Удалить.
    Обязательно до установки из Store. Режим разработчика потом можно выключить.
    (Необязательно: в Windows SDK есть «Windows App Cert Kit» — прогоняет те же проверки, что Store.)
@@ -44,8 +44,10 @@ C. ПЕРВАЯ ОТПРАВКА (тексты — в STORE-LISTING.txt)
    • Packages — загрузи ShRePlay_<версия>_x64.msix из папки Store.
    • Store listings — English, Русский, Español: описания + хотя бы один скриншот.
      Скриншот: PNG не меньше 1366×768, то есть весь экран, а не только окно.
-   • Submission options → Restricted capabilities: тексты про runFullTrust и
-     unvirtualizedResources из STORE-LISTING.txt; туда же Notes for certification.
+   • Submission options → Restricted capabilities: текст про runFullTrust из STORE-LISTING.txt;
+     туда же Notes for certification. Про unvirtualizedResources спрашивать больше не должны: с 1.6.6 этого
+     разрешения в пакете нет (из-за него отклонили 1.6.5). Если поле всё ещё есть — в отправке остался старый
+     пакет 1.6.5, удали его на странице Packages.
 11. Submit for certification. Обычно от нескольких часов до пары дней, результат придёт на почту.
     Если откажут — в письме будет причина, присылай её.
 

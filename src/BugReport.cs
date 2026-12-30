@@ -55,7 +55,7 @@ namespace ShRePlay
                     if (g.NvidiaDriver > 0) sb.Append(" (").Append(g.NvidiaDriverText).Append(')');
                     sb.AppendLine();
                 }
-                if (GpuPreference.IsHybrid(gpus)) sb.AppendLine("Two graphics cards (laptop): yes");
+                if (GpuInfo.IsHybrid(gpus)) sb.AppendLine("Two graphics cards (laptop): yes");
             });
             Section(sb, () =>
             {

@@ -163,20 +163,21 @@ static class Tests
         Check(Recorder.ExplainFfmpeg(new[] { "x", "[h264_nvenc @ 0] Driver does not support the required nvenc API version. Required: 13.1 Found: 13.0" }) == L.T("ff.driver")
               && Recorder.ExplainFfmpeg(new[] { "[h264_nvenc @ 0] OpenEncodeSessionEx failed: no encode device (1): (no details)" }) == L.T("ff.otherGpu")
               && Recorder.ExplainFfmpeg(new[] { "[out#0/segment] Nothing was written into output file" }) == null, "known ffmpeg failures explained");
-        Check(GpuPreference.Merge("") == "GpuPreference=2;" && GpuPreference.Merge("SwapEffectUpgradeEnable=1;GpuPreference=1;") == "SwapEffectUpgradeEnable=1;GpuPreference=2;",
-              "high-performance GPU preference keeps other Windows settings");
         var hybrid = new System.Collections.Generic.List<GpuInfo> { new GpuInfo { VendorId = 0x8086, Name = "Intel" }, new GpuInfo { VendorId = GpuInfo.Nvidia, Name = "RTX PRO 500" } };
-        Check(GpuPreference.IsHybrid(hybrid) && !GpuPreference.IsHybrid(new System.Collections.Generic.List<GpuInfo> { hybrid[1] }), "laptop with Intel + NVIDIA recognized");
+        Check(GpuInfo.IsHybrid(hybrid) && !GpuInfo.IsHybrid(new System.Collections.Generic.List<GpuInfo> { hybrid[1] })
+              && !GpuInfo.IsHybrid(new System.Collections.Generic.List<GpuInfo> { hybrid[0] }), "laptop with Intel + NVIDIA recognized");
         {
-            string wa = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wa_test");
-            string cur = System.IO.Path.Combine(wa, "ShRePlay_1.6.3.0_x64__abc");
-            System.IO.Directory.CreateDirectory(cur);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(cur, "ShRePlayCapture.exe"), "");
-            Check(GpuPreference.IsOld(System.IO.Path.Combine(wa, "ShRePlay_1.6.2.0_x64__abc", "ShRePlayCapture.exe"), wa, "ShRePlay_")
-                  && !GpuPreference.IsOld(System.IO.Path.Combine(cur, "ShRePlayCapture.exe"), wa, "ShRePlay_")
-                  && !GpuPreference.IsOld(System.IO.Path.Combine(wa, "OtherApp_1.0.0.0_x64__x", "game.exe"), wa, "ShRePlay_")
-                  && !GpuPreference.IsOld("ShRePlay_abc!ShRePlay", wa, "ShRePlay_"),
-                  "only our own older package entries count as stale");
+            string two = Recorder.BuildArgs(false, 0, 99, 2560, 1440, false, 1765758000123456L, 1765758012500000L, "p", 0, "s", false, true);
+            Console.WriteLine("    " + two);
+            Check(two.Contains("-init_hw_device d3d11va=nv,vendor_id=0x10de -filter_hw_device nv "), "two GPUs: the capture is put on the NVIDIA card by name");
+            Check(two.Contains("-filter_complex \"gfxcapture=hmonitor=99:max_framerate=60:capture_cursor=1:width=2560:height=1440:resize_mode=scale:scale_mode=bicubic"
+                               + ",setpts=(RTCTIME-1765758000123456)/1000000/TB[v]\" -map \"[v]\" -map 0:a:0 -copyts -r 60 "),
+                  "two GPUs: same capture and wall-clock timestamps in a filter graph (an \"-f lavfi\" input cannot be given a device)");
+            Check(!two.Contains("-f lavfi") && !two.Contains("use_wallclock") && two.Contains("-itsoffset 12.376544 -f f32le"), "two GPUs: audio is the only input, same offset");
+            string twoDda = Recorder.BuildArgs(true, 0, 99, 2560, 1440, false, 1000000L, 3000000L, "p", 0, "s", false, true);
+            Check(twoDda == Recorder.BuildArgs(true, 0, 99, 2560, 1440, false, 1000000L, 3000000L, "p", 0, "s"), "two GPUs: desktop duplication stays on the monitor's card");
+            Check(!w.Contains("init_hw_device") && !w.Contains("filter_complex") && w.Contains(" -map 0:v:0 -map 1:a:0 -copyts -r 60 "), "one GPU: command line as before");
+            Check(Recorder.ExplainFfmpeg(new[] { "[AVHWDeviceContext @ 0] Failed to find d3d11va adapter by vendor id 0x10de" }) == L.T("ff.noNvidia"), "NVIDIA card gone: explained");
         }
         Console.WriteLine("Microphone / pieces");
         var mic = new Settings { Mic = "{0.0.1.00000000}.{abc}" };
