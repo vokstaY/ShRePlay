@@ -1,5 +1,6 @@
 # Microsoft Store screenshots for ShRePlay (1920x1080 PNG): a headline over a big ShRePlay window, in every language.
-# The window pictures come from tests/StoreShot.cs, run on Windows:  build.cmd -Test StoreShot <folder>
+# The window pictures come from tests/StoreShot.cs, run on Windows:  build.cmd -Test StoreShot <folder> scales
+# They go on the slides 1:1 (main page taken at 200 %, settings page at 125 %): never enlarged, that makes ragged text.
 #   python3 promo/store_slides.py <StoreShot folder> <out folder> [ru en ...]
 # Writes <out>/<lang>/1-main.png, 2-recording.png, 3-settings.png and <out>/preview.png (all of them, Store size).
 # Needs Pillow with raqm (Hindi shaping), Inter (fonts-inter) and Noto Sans Devanagari (fonts-noto-core).
@@ -19,8 +20,9 @@ ROW = (222, 224, 230)
 FOOT = (130, 134, 146)
 INTER = '/usr/share/fonts/opentype/inter/Inter-%s.otf'
 DEVA = '/usr/share/fonts/truetype/noto/NotoSansDevanagari-%s.ttf'
-MAIN_WIDTH = 1304          # the main page window on the slide: 2x the 100 % window
-SETTINGS_ZOOM = 0.75       # the settings window relative to that (it is tall)
+PAGE_WIDTH = 652           # the ShRePlay window at 100 %, tells the scale of a picture
+MAIN_MAX = (1420, 830)     # room for the main page window under the headline
+SETTINGS_MAX = (1000, 1040)
 FOOT_TEXT = 'Windows 11 · NVIDIA GeForce GTX 16 / RTX 20'
 
 # [Alt+F10] = a hotkey, drawn green. Units as the app writes them (L.Duration).
@@ -31,7 +33,7 @@ TEXT = {
                           "[Alt+F9] starts and stops, [Alt+P] pauses. 60 FPS, game sound and your mic in one track."),
                settings=("Everything on one page",
                          ["Clip length from 30 sec to 10 min", "Your own hotkeys", "1080p, 1440p or 4K · H.264 or HEVC",
-                          "A folder per game for your clips", "Buffer on any drive you like"],
+                          "A folder per game for your clips", "Buffer in RAM or on any drive"],
                          FOOT_TEXT + " and newer")),
     'ru': dict(main=("Сохраняй последние минуты игры одной клавишей",
                      "[Alt+F10] сохраняет клип последних 30 сек – 10 мин. ShRePlay тихо ждёт в трее."),
@@ -39,7 +41,7 @@ TEXT = {
                           "[Alt+F9] — старт и стоп, [Alt+P] — пауза. 60 FPS, звук игры и микрофон в одной дорожке."),
                settings=("Всё на одной странице",
                          ["Длина клипа от 30 сек до 10 мин", "Свои сочетания клавиш", "1080p, 1440p или 4K · H.264 или HEVC",
-                          "Клипы раскладываются по папкам игр", "Буфер на любом диске"],
+                          "Клипы раскладываются по папкам игр", "Буфер в ОЗУ или на любом диске"],
                          FOOT_TEXT + " и новее")),
     'es': dict(main=("Guarda los últimos minutos de tu partida con una tecla",
                      "[Alt+F10] guarda un clip de los últimos 30 s – 10 min. ShRePlay espera en silencio en la bandeja."),
@@ -47,7 +49,7 @@ TEXT = {
                           "[Alt+F9] inicia y detiene, [Alt+P] pausa. 60 FPS, sonido del juego y tu micro en una sola pista."),
                settings=("Todo en una sola página",
                          ["Duración del clip de 30 s a 10 min", "Tus propias teclas rápidas", "1080p, 1440p o 4K · H.264 o HEVC",
-                          "Una carpeta por juego para tus clips", "El búfer en el disco que prefieras"],
+                          "Una carpeta por juego para tus clips", "El búfer en la RAM o en cualquier disco"],
                          FOOT_TEXT + " o posterior")),
     'de': dict(main=("Speichere die letzten Spielminuten mit einer Taste",
                      "[Alt+F10] speichert einen Clip der letzten 30 Sek. – 10 Min. ShRePlay wartet leise im Infobereich."),
@@ -55,7 +57,7 @@ TEXT = {
                           "[Alt+F9] startet und stoppt, [Alt+P] pausiert. 60 FPS, Spielsound und Mikrofon in einer Spur."),
                settings=("Alles auf einer Seite",
                          ["Cliplänge von 30 Sek. bis 10 Min.", "Eigene Tastenkombinationen", "1080p, 1440p oder 4K · H.264 oder HEVC",
-                          "Ein Ordner pro Spiel für deine Clips", "Puffer auf einem Laufwerk deiner Wahl"],
+                          "Ein Ordner pro Spiel für deine Clips", "Puffer im RAM oder auf jedem Laufwerk"],
                          FOOT_TEXT + " und neuer")),
     'fr': dict(main=("Sauvegardez les dernières minutes de jeu d'une seule touche",
                      "[Alt+F10] sauvegarde un clip des 30 s – 10 min passées. ShRePlay attend discrètement dans la zone de notification."),
@@ -63,7 +65,7 @@ TEXT = {
                           "[Alt+F9] démarre et arrête, [Alt+P] met en pause. 60 FPS, son du jeu et micro sur une seule piste."),
                settings=("Tout sur une seule page",
                          ["Durée du clip de 30 s à 10 min", "Vos propres raccourcis", "1080p, 1440p ou 4K · H.264 ou HEVC",
-                          "Un dossier par jeu pour vos clips", "Le tampon sur le disque de votre choix"],
+                          "Un dossier par jeu pour vos clips", "Le tampon en RAM ou sur le disque de votre choix"],
                          FOOT_TEXT + " ou plus récent")),
     'it': dict(main=("Salva gli ultimi minuti di gioco con un tasto",
                      "[Alt+F10] salva una clip degli ultimi 30 s – 10 min. ShRePlay aspetta in silenzio nell'area di notifica."),
@@ -71,7 +73,7 @@ TEXT = {
                           "[Alt+F9] avvia e ferma, [Alt+P] mette in pausa. 60 FPS, audio del gioco e microfono in una sola traccia."),
                settings=("Tutto in una sola pagina",
                          ["Durata della clip da 30 s a 10 min", "Tasti di scelta rapida personalizzati", "1080p, 1440p o 4K · H.264 o HEVC",
-                          "Una cartella per gioco per le tue clip", "Il buffer sul disco che preferisci"],
+                          "Una cartella per gioco per le tue clip", "Il buffer nella RAM o sul disco che preferisci"],
                          FOOT_TEXT + " o successive")),
     'pt': dict(main=("Salve os últimos minutos do seu jogo com uma tecla",
                      "[Alt+F10] salva um clipe dos últimos 30 s – 10 min. O ShRePlay espera em silêncio na área de notificação."),
@@ -79,7 +81,7 @@ TEXT = {
                           "[Alt+F9] inicia e para, [Alt+P] pausa. 60 FPS, som do jogo e seu microfone em uma só faixa."),
                settings=("Tudo em uma só página",
                          ["Duração do clipe de 30 s a 10 min", "Suas próprias teclas de atalho", "1080p, 1440p ou 4K · H.264 ou HEVC",
-                          "Uma pasta por jogo para seus clipes", "O buffer no disco que você preferir"],
+                          "Uma pasta por jogo para seus clipes", "O buffer na RAM ou no disco que você preferir"],
                          FOOT_TEXT + " ou mais recente")),
     'uk': dict(main=("Зберігай останні хвилини гри однією клавішею",
                      "[Alt+F10] зберігає кліп останніх 30 с – 10 хв. ShRePlay тихо чекає у треї."),
@@ -87,7 +89,7 @@ TEXT = {
                           "[Alt+F9] — старт і стоп, [Alt+P] — пауза. 60 FPS, звук гри й мікрофон в одній доріжці."),
                settings=("Усе на одній сторінці",
                          ["Довжина кліпу від 30 с до 10 хв", "Власні сполучення клавіш", "1080p, 1440p або 4K · H.264 або HEVC",
-                          "Кліпи розкладаються по папках ігор", "Буфер на будь-якому диску"],
+                          "Кліпи розкладаються по папках ігор", "Буфер в ОЗП або на будь-якому диску"],
                          FOOT_TEXT + " і новіші")),
     'nb': dict(main=("Lagre de siste minuttene av spillet med én tast",
                      "[Alt+F10] lagrer et klipp av de siste 30 s – 10 min. ShRePlay venter stille i varslingsområdet."),
@@ -95,7 +97,7 @@ TEXT = {
                           "[Alt+F9] starter og stopper, [Alt+P] setter på pause. 60 FPS, spillyd og mikrofon i ett spor."),
                settings=("Alt på én side",
                          ["Klipplengde fra 30 s til 10 min", "Dine egne hurtigtaster", "1080p, 1440p eller 4K · H.264 eller HEVC",
-                          "Én mappe per spill for klippene dine", "Bufferen på den disken du vil"],
+                          "Én mappe per spill for klippene dine", "Bufferen i RAM eller på den disken du vil"],
                          FOOT_TEXT + " og nyere")),
     'hi': dict(main=("एक कुंजी से अपने गेम के आखिरी मिनट सहेजें",
                      "[Alt+F10] पिछले 30 सेकंड – 10 मिनट की क्लिप सहेजता है। ShRePlay चुपचाप सिस्टम ट्रे में इंतज़ार करता है।"),
@@ -103,7 +105,7 @@ TEXT = {
                           "[Alt+F9] शुरू और बंद करता है, [Alt+P] रोकता है। 60 FPS, गेम की आवाज़ और आपका माइक एक ही ट्रैक में।"),
                settings=("सब कुछ एक ही पेज पर",
                          ["क्लिप की लंबाई 30 सेकंड से 10 मिनट तक", "अपनी पसंद की हॉटकी", "1080p, 1440p या 4K · H.264 या HEVC",
-                          "हर गेम की क्लिप अलग फ़ोल्डर में", "बफ़र अपनी पसंद की ड्राइव पर"],
+                          "हर गेम की क्लिप अलग फ़ोल्डर में", "बफ़र RAM में या अपनी पसंद की ड्राइव पर"],
                          FOOT_TEXT + " या नए")),
 }
 
@@ -201,17 +203,20 @@ def rounded_mask(w, h, r, ss=4):
     return m.resize((w, h), Image.LANCZOS)
 
 
-def window(src, k, corner):
-    """The captured window without its 1 px see-through border, scaled by k, with Windows 11 corners and edge."""
+def window(src, room):
+    """The captured window without its 1 px see-through border, pixel for pixel (made smaller only if it does not fit),
+    with Windows 11 corners and edge."""
+    scale = src.width / PAGE_WIDTH
     src = src.convert('RGB').crop((1, 1, src.width - 1, src.height - 1))
+    k = min(1, room[0] / src.width, room[1] / src.height)
     w, h = round(src.width * k), round(src.height * k)
-    win = (src if (w, h) == src.size else src.resize((w, h), Image.LANCZOS)).convert('RGBA')
-    r = corner * k
+    win = (src if k == 1 else src.resize((w, h), Image.LANCZOS)).convert('RGBA')
+    r = 8 * scale * k
     win.putalpha(rounded_mask(w, h, r))
     ss = 4
     edge = Image.new('RGBA', (w * ss, h * ss), (0, 0, 0, 0))
     ImageDraw.Draw(edge).rounded_rectangle((0, 0, w * ss - 1, h * ss - 1), r * ss, outline=(255, 255, 255, 40),
-                                           width=max(1, round(k * corner / 8)) * ss)
+                                           width=max(1, round(scale * k)) * ss)
     return Image.alpha_composite(win, edge.resize((w, h), Image.LANCZOS))
 
 
@@ -247,7 +252,7 @@ def slide_top(win, head, sub):
 
 def slide_side(win, head, rows, foot):
     """Headline and a short list on the left, the tall settings window on the right."""
-    wx, wy = W - 110 - win.width, (H - win.height) // 2 - 6
+    wx, wy = W - 130 - win.width, (H - win.height) // 2
     img = background([(wx + win.width / 2, H / 2, 680, GREEN, 0.16), (300, 160, 760, (70, 110, 200), 0.08)])
     d = ImageDraw.Draw(img)
     x, maxw = 120, wx - 120 - 40
@@ -279,17 +284,17 @@ def slide_side(win, head, rows, foot):
 def make(src, out, lang):
     T = TEXT[lang]
     shots = {n: Image.open(os.path.join(src, '%s-%s.png' % (lang, n))) for n in ('main', 'recording', 'settings')}
-    k = MAIN_WIDTH / (shots['main'].width - 2)
-    corner = 8
+    for name, need in (('main', 200), ('recording', 200), ('settings', 125)):
+        have = round(shots[name].width / PAGE_WIDTH * 100)
+        if abs(have - need) > 4:
+            print('  note: %s-%s.png was taken at about %d %%, %d %% is meant' % (lang, name, have, need))
     os.makedirs(os.path.join(out, lang), exist_ok=True)
     files = []
     for i, name in enumerate(('main', 'recording')):
-        img = slide_top(window(shots[name], k, corner), *T[name])
+        img = slide_top(window(shots[name], MAIN_MAX), *T[name])
         files.append(os.path.join(out, lang, '%d-%s.png' % (i + 1, name)))
         img.convert('RGB').save(files[-1])
-    s = shots['settings']
-    ks = min(k * SETTINGS_ZOOM, (H - 70) / (s.height - 2))
-    img = slide_side(window(s, ks, corner), *T['settings'])
+    img = slide_side(window(shots['settings'], SETTINGS_MAX), *T['settings'])
     files.append(os.path.join(out, lang, '3-settings.png'))
     img.convert('RGB').save(files[-1])
     return files
